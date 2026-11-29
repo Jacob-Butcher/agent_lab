@@ -70,3 +70,21 @@ async def test_list_docs():
         ("d1", "退款时效", 2),
         ("d2", "发票规则", 1),
     ]
+
+
+async def test_all_chunks_returns_every_chunk():
+    store = InMemoryChunkStore()
+    await store.replace_doc(
+        "d2", "h2", [_chunk("d2", 0, "发票内容")], [[1.0]]
+    )
+    await store.replace_doc(
+        "d1", "h1", [_chunk("d1", 0), _chunk("d1", 1)], [[1.0], [1.0]]
+    )
+
+    chunks = await store.all_chunks()
+    assert [(c.doc_id, c.chunk_index) for c in chunks] == [
+        ("d1", 0),
+        ("d1", 1),
+        ("d2", 0),
+    ]
+    assert chunks[0].content == "退款一般 3 到 7 个工作日到账"

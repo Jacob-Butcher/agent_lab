@@ -10,6 +10,7 @@ class ChunkStore(Protocol):
     async def validate_dim(self, dim: int) -> None: ...
     async def get_doc_hashes(self) -> dict[str, str]: ...
     async def list_docs(self) -> list[DocInfo]: ...
+    async def all_chunks(self) -> list[Chunk]: ...
     async def replace_doc(
         self, doc_id: str, doc_hash: str, chunks: list[Chunk], embeddings: list[list[float]]
     ) -> None: ...
@@ -62,6 +63,12 @@ class InMemoryChunkStore:
         return [
             DocInfo(doc_id, str(data["title"]), int(data["chunks"]))
             for doc_id, data in sorted(grouped.items())
+        ]
+
+    async def all_chunks(self) -> list[Chunk]:
+        return [
+            chunk
+            for (_doc_id, _index), (chunk, _vector) in sorted(self._rows.items())
         ]
 
     async def replace_doc(
@@ -182,6 +189,18 @@ class PGChunkStore:
             )
             rows = await cur.fetchall()
         return [DocInfo(row[0], row[1], int(row[2])) for row in rows]
+
+    async def all_chunks(self) -> list[Chunk]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT doc_id, chunk_index, title, heading, content
+                FROM kb_chunks
+                ORDER BY doc_id, chunk_index
+                """
+            )
+            rows = await cur.fetchall()
+        return [Chunk(row[0], row[1], row[2], row[3], row[4]) for row in rows]
 
     async def replace_doc(
         self, doc_id: str, doc_hash: str, chunks: list[Chunk], embeddings: list[list[float]]
