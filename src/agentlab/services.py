@@ -7,6 +7,7 @@ from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 
 from agentlab.config import Settings
+from agentlab.eval.jobs import EvalJobManager
 from agentlab.graph.build import build_graph
 from agentlab.graph.nodes import make_nodes
 from agentlab.kb import KBManager
@@ -25,8 +26,10 @@ class Services:
     memory: SessionMemory
     graph: object
     kb: KBManager
+    eval_jobs: EvalJobManager
 
     async def close(self) -> None:
+        await self.eval_jobs.cancel_all()
         await self.memory.close()
         await self.store.close()
 
@@ -107,4 +110,5 @@ async def build_services(settings: Settings) -> Services:
         memory=memory,
         graph=build_graph(nodes),
         kb=kb,
+        eval_jobs=EvalJobManager(),
     )

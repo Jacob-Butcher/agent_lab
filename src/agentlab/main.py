@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from agentlab.api.chat import create_router
+from agentlab.api.eval import create_eval_router
 from agentlab.api.kb import create_kb_router
 from agentlab.config import Settings, get_settings
 from agentlab.kb import KbError
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.state.services = services
     app.include_router(create_router())
     app.include_router(create_kb_router())
+    app.include_router(create_eval_router())
     app.add_exception_handler(KbError, _kb_error_handler)
 
     @app.get("/health")
@@ -60,6 +62,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         @app.get("/admin/kb")
         async def kb_admin_page():
             return FileResponse(admin_page)
+
+    admin_eval = admin_dir / "eval.html"
+    if admin_eval.is_file():
+
+        @app.get("/admin/eval")
+        async def eval_admin_page():
+            return FileResponse(admin_eval)
 
     if admin_dir.is_dir():
         app.mount(
