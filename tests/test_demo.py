@@ -17,6 +17,6 @@ async def test_index_page_is_served():
         ) as client:
             response = await client.get("/")
         assert response.status_code == 200
-        assert "智能客服" in response.text
+        assert "Java 专家" in response.text
     finally:
         await services.close()

@@ -1,6 +1,6 @@
-# Agent Lab 智能客服
+# Agent Lab · Java 知识库问答
 
-星选商城售后智能客服 MVP：FastAPI + LangGraph + pgvector + Redis，支持流式回答、知识库引用与会话记忆。
+基于 RAG 的 Java 技术问答助手：FastAPI + LangGraph + pgvector + Redis，支持流式回答、知识库引用与会话记忆。
 
 ## 架构
 
