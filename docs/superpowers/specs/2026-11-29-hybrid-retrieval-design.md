@@ -1,7 +1,7 @@
 # Agent Lab 检索增强（P0：查询扩展 + 混合检索 + 重排序）设计
 
 日期：2026-11-29
-状态：已评审待实现
+状态：已实现（feat/hybrid-retrieval，2026-11-29）
 前置：`2026-11-26-kb-admin-design.md`、`2026-11-26-multi-format-ingest-design.md`
 
 ## 背景与目标
