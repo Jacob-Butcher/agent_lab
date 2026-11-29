@@ -283,7 +283,7 @@ async def run_evaluation(
                         "doc_id": row.doc_id,
                         "chunk_index": row.chunk_index,
                         "heading": row.heading,
-                        "score": round(row.score, 4),
+                        "score": _finite(row.score),
                         "relevant": hit,
                     }
                     for row, hit in zip(rows, hits, strict=True)
