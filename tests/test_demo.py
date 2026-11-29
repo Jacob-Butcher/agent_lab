@@ -18,5 +18,6 @@ async def test_index_page_is_served():
             response = await client.get("/")
         assert response.status_code == 200
         assert "Java 专家" in response.text
+        assert 'href="/admin"' in response.text
     finally:
         await services.close()
