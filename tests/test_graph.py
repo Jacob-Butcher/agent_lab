@@ -72,3 +72,24 @@ async def test_normalize_loads_history(tmp_path: Path):
     )
     state = await nodes.normalize({"query": "新问题", "session_id": "session-1234"})
     assert state["history"][-1]["content"] == "上一轮回答"
+
+
+async def test_make_nodes_uses_injected_retriever(tmp_path):
+    from agentlab.models import Chunk
+    from agentlab.rag.hybrid import HybridRetriever
+
+    settings = Settings(_env_file=None, model_provider="mock", memory_backend="memory")
+    embeddings = HashEmbeddings(16)
+    store = InMemoryChunkStore()
+    chunk = Chunk("d", 0, "文档", "章节", "ThreadLocal 专用资料")
+    await store.replace_doc(
+        "d", "h", [chunk], [embeddings.embed_query(chunk.content)]
+    )
+    retriever = HybridRetriever(settings, embeddings, store)
+    await retriever.rebuild()
+    memory = InMemorySessionMemory(max_messages=4)
+    nodes = make_nodes(
+        MockChatModel(), embeddings, store, memory, settings, retriever=retriever
+    )
+    state = await nodes.retrieve({"query": "ThreadLocal"})
+    assert state["citations"][0]["doc_id"] == "d"

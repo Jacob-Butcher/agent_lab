@@ -224,6 +224,7 @@ async def run_evaluation(
     grouped: dict[str, dict[str, list[float]]] = {}
     negatives = 0
     false_positives = 0
+    retrieval_mode = "vector"
 
     for index, item in enumerate(questions, 1):
         is_negative = item["type"] in NEGATIVE_TYPES
@@ -231,6 +232,7 @@ async def run_evaluation(
             result = await services.kb.retrieve_full(
                 item["question"], top_k=effective_top_k, threshold=effective_threshold
             )
+            retrieval_mode = result.mode or "vector"
             rows = result.chunks
             hits = [is_relevant(row, item["relevant"]) for row in rows]
             if is_negative:
@@ -367,7 +369,7 @@ async def run_evaluation(
             "judge": use_judge,
             "chat_model": settings.chat_model,
             "embedding_model": settings.embedding_model,
-            "retrieval": "vector",
+            "retrieval": retrieval_mode,
         },
         "retrieval": retrieval,
         "answer_judge": answer_judge,

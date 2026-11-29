@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from agentlab.config import Settings
 from agentlab.memory import SessionMemory
-from agentlab.rag.retriever import retrieve
+from agentlab.rag.retriever import QueryRetriever, retrieve
 from agentlab.rag.store import ChunkStore
 
 SYSTEM_PROMPT = (
@@ -46,6 +46,7 @@ def make_nodes(
     store: ChunkStore,
     memory: SessionMemory,
     settings: Settings,
+    retriever: QueryRetriever | None = None,
 ) -> Nodes:
     async def normalize(state: dict) -> dict:
         query = state["query"].strip()
@@ -56,13 +57,20 @@ def make_nodes(
         }
 
     async def retrieve_node(state: dict) -> dict:
-        result = await retrieve(
-            state["query"],
-            embeddings,
-            store,
-            top_k=settings.rag_top_k,
-            threshold=settings.rag_score_threshold,
-        )
+        if retriever is not None:
+            result = await retriever.retrieve(
+                state["query"],
+                top_k=settings.rag_top_k,
+                threshold=settings.rag_score_threshold,
+            )
+        else:
+            result = await retrieve(
+                state["query"],
+                embeddings,
+                store,
+                top_k=settings.rag_top_k,
+                threshold=settings.rag_score_threshold,
+            )
         return {
             "retrieved": [row.to_citation() for row in result.chunks],
             "citations": result.citations,

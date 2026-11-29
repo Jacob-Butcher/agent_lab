@@ -13,7 +13,10 @@ from agentlab.graph.nodes import make_nodes
 from agentlab.kb import KBManager
 from agentlab.llm import build_chat_model, build_embeddings
 from agentlab.memory import InMemorySessionMemory, RedisSessionMemory, SessionMemory
+from agentlab.rag.expansion import build_expander
+from agentlab.rag.hybrid import HybridRetriever
 from agentlab.rag.ingest import ingest_corpus_dirs
+from agentlab.rag.rerank import build_reranker
 from agentlab.rag.store import ChunkStore, InMemoryChunkStore, PGChunkStore
 
 
@@ -26,6 +29,7 @@ class Services:
     memory: SessionMemory
     graph: object
     kb: KBManager
+    retriever: HybridRetriever
     eval_jobs: EvalJobManager
 
     async def close(self) -> None:
@@ -90,7 +94,19 @@ async def build_services(settings: Settings) -> Services:
         else:
             memory = InMemorySessionMemory(max_messages=settings.max_history_messages)
 
-    kb = KBManager(settings=settings, store=store, embeddings=embeddings)
+    retriever = HybridRetriever(
+        settings,
+        embeddings,
+        store,
+        expander=build_expander(settings, chat),
+        reranker=build_reranker(settings),
+    )
+    kb = KBManager(
+        settings=settings,
+        store=store,
+        embeddings=embeddings,
+        retriever=retriever,
+    )
     if settings.ingest_on_startup:
         if not kb.corpus_dir.is_dir():
             raise FileNotFoundError(f"corpus directory not found: {kb.corpus_dir}")
@@ -100,8 +116,9 @@ async def build_services(settings: Settings) -> Services:
             embeddings,
             batch_size=settings.embed_batch_size,
         )
+    await retriever.rebuild()
 
-    nodes = make_nodes(chat, embeddings, store, memory, settings)
+    nodes = make_nodes(chat, embeddings, store, memory, settings, retriever=retriever)
     return Services(
         settings=settings,
         chat=chat,
@@ -110,5 +127,6 @@ async def build_services(settings: Settings) -> Services:
         memory=memory,
         graph=build_graph(nodes),
         kb=kb,
+        retriever=retriever,
         eval_jobs=EvalJobManager(),
     )

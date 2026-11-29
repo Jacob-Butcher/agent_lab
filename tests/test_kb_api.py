@@ -177,6 +177,9 @@ async def test_search_clamps_parameters(tmp_path):
             )
         assert response.status_code == 200
         assert response.json()["effective"] == {"top_k": 20, "threshold": 1.0}
+        body = response.json()
+        assert "mode" in body
+        assert "expanded_queries" in body
     finally:
         await services.close()
 

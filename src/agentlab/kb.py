@@ -18,7 +18,7 @@ from agentlab.parsing.assemble import Asset, assemble
 from agentlab.parsing.base import sha256_bytes
 from agentlab.parsing.images import ImageOcr, build_ocr
 from agentlab.rag.corpus import load_doc, sha256_text
-from agentlab.rag.retriever import RetrievalResult, retrieve
+from agentlab.rag.retriever import QueryRetriever, RetrievalResult, retrieve
 from agentlab.rag.splitter import split_markdown
 from agentlab.rag.store import ChunkStore
 
@@ -52,10 +52,12 @@ class KBManager:
         store: ChunkStore,
         embeddings: Embeddings,
         ocr: ImageOcr | None = None,
+        retriever: QueryRetriever | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
         self.embeddings = embeddings
+        self.retriever = retriever
         self.corpus_dir = Path(settings.corpus_dir)
         self.upload_dir = Path(settings.upload_dir)
         self.upload_dir.mkdir(parents=True, exist_ok=True)
@@ -259,6 +261,7 @@ class KBManager:
             self._remove_stale_upload(doc_id)
             self._remove_source_files(doc_id)
             await self._save_index(doc_id, body, chunks, vectors)
+            await self._refresh_index()
             return {
                 "doc_id": doc_id,
                 "title": title,
@@ -317,6 +320,7 @@ class KBManager:
             )
             self._remove_stale_upload(doc_id)
             await self._save_index(doc_id, body, chunks, vectors)
+            await self._refresh_index()
             return {
                 "doc_id": doc_id,
                 "title": title,
@@ -352,6 +356,7 @@ class KBManager:
             self._write_atomic(self._upload_path(doc_id), frontmatter.dumps(post))
             self._remove_stale_upload(doc_id)
             await self._save_index(doc_id, body, chunks, vectors)
+            await self._refresh_index()
             return {"doc_id": doc_id, "chunks": len(chunks), "source": "uploads"}
 
     async def delete(self, doc_id: str) -> dict:
@@ -374,6 +379,7 @@ class KBManager:
                         raise KbError(
                             502, "源文件已删除，索引回退失败，重启后会自动重建"
                         ) from exc
+                    await self._refresh_index()
                     return {"doc_id": doc_id, "result": "reverted_to_builtin"}
                 upload_path.unlink()
                 self._remove_source_files(doc_id)
@@ -381,6 +387,7 @@ class KBManager:
                     await self.store.delete_doc(doc_id)
                 except Exception as exc:
                     raise KbError(502, "索引删除失败，请稍后重试") from exc
+                await self._refresh_index()
                 return {"doc_id": doc_id, "result": "deleted_override"}
             if doc_id in corpus:
                 raise KbError(403, "内置文档由 git 管理；如需修改请先编辑生成覆盖版本")
@@ -399,16 +406,24 @@ class KBManager:
         th = threshold if threshold is not None else self.settings.rag_score_threshold
         th = max(0.0, min(1.0, th))
         try:
-            return (
-                await retrieve(
+            if self.retriever is not None:
+                result = await self.retriever.retrieve(query, top_k=k, threshold=th)
+            else:
+                result = await retrieve(
                     query, self.embeddings, self.store, top_k=k, threshold=th
-                ),
-                k,
-                th,
-            )
+                )
+            return result, k, th
         except Exception as exc:
             logger.warning("retrieval failed", exc_info=True)
             raise KbError(502, "检索失败，请检查 embedding 配置或稍后重试") from exc
+
+    async def _refresh_index(self) -> None:
+        if self.retriever is None:
+            return
+        try:
+            await self.retriever.rebuild()
+        except Exception:
+            logger.warning("BM25 index refresh failed", exc_info=True)
 
     async def retrieve_full(
         self,
@@ -437,4 +452,6 @@ class KBManager:
                 for row in result.chunks
             ],
             "effective": {"top_k": k, "threshold": th},
+            "mode": result.mode,
+            "expanded_queries": result.expanded_queries,
         }

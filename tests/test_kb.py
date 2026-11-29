@@ -347,3 +347,26 @@ async def test_retrieve_full_failure_returns_502(tmp_path):
     with pytest.raises(KbError) as exc:
         await kb.retrieve_full("退款")
     assert exc.value.status == 502
+
+
+async def test_search_response_reports_mode(tmp_path):
+    kb, store, corpus, _uploads = _manager(tmp_path, {"builtin.md": DOC})
+    await ingest_corpus_dirs([corpus, kb.upload_dir], store, kb.embeddings)
+    result = await kb.search("退款", top_k=3, threshold=0.0)
+    assert result["mode"] == "vector"
+    assert result["expanded_queries"] == []
+
+
+async def test_upload_refreshes_retriever_index(tmp_path):
+    from agentlab.rag.hybrid import HybridRetriever
+
+    kb, store, _corpus, _uploads = _manager(tmp_path)
+    retriever = HybridRetriever(kb.settings, kb.embeddings, store)
+    kb.retriever = retriever
+    await retriever.rebuild()
+    await kb.upload(
+        "tl.md",
+        "---\ndoc_id: tl\ntitle: TL\n---\n# TL\n\nThreadLocal 内存泄漏\n".encode(),
+    )
+    result = await retriever.retrieve("ThreadLocal", top_k=3, threshold=0.0)
+    assert any(row.doc_id == "tl" for row in result.chunks)

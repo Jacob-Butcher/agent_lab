@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from langchain_core.embeddings import Embeddings
 
@@ -13,6 +14,12 @@ class RetrievalResult:
     context: str
     expanded_queries: list[str] = field(default_factory=list)
     mode: str = "vector"
+
+
+class QueryRetriever(Protocol):
+    async def retrieve(
+        self, query: str, top_k: int, threshold: float
+    ) -> RetrievalResult: ...
 
 
 async def retrieve(
