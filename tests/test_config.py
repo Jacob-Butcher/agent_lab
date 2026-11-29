@@ -71,4 +71,4 @@ def test_invalid_eval_limits_rejected():
     with pytest.raises(ValueError, match="EVAL_MAX_QUESTIONS"):
         _settings(model_provider="mock", eval_max_questions=0).validate_runtime()
     with pytest.raises(ValueError, match="EVAL_MAX_GENERATE_PAIRS"):
-        _settings(model_provider="mock", eval_max_generate_pairs=0).validate_runtime()
+        _settings(model_provider="mock", eval_max_generate_pairs=4).validate_runtime()

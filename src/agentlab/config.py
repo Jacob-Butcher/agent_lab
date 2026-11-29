@@ -83,8 +83,8 @@ class Settings(BaseSettings):
             raise ValueError("MAX_ZIP_UNCOMPRESSED / MAX_ZIP_ENTRIES must be positive")
         if self.eval_max_questions <= 0:
             raise ValueError("EVAL_MAX_QUESTIONS must be positive")
-        if not 1 <= self.eval_max_generate_pairs <= 200:
-            raise ValueError("EVAL_MAX_GENERATE_PAIRS must be between 1 and 200")
+        if not 5 <= self.eval_max_generate_pairs <= 200:
+            raise ValueError("EVAL_MAX_GENERATE_PAIRS must be between 5 and 200")
 
 
 @lru_cache
