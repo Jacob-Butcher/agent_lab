@@ -19,11 +19,18 @@ title: 上传测试
 
 
 async def _make_app(tmp_path, admin_token="test-token"):
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "coupons.md").write_text(
+        "---\ndoc_id: coupons\ntitle: 优惠券使用与退回\n---\n"
+        "# 优惠券使用与退回\n\n## 规则\n\n优惠券按规则退回。\n",
+        encoding="utf-8",
+    )
     settings = Settings(
         _env_file=None,
         model_provider="mock",
         memory_backend="memory",
-        corpus_dir="data/corpus",
+        corpus_dir=str(corpus),
         upload_dir=str(tmp_path / "uploads"),
         admin_token=admin_token,
         max_upload_bytes=5 * 1024 * 1024,

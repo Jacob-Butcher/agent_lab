@@ -12,6 +12,12 @@ title: 上传文档
 
 
 async def test_build_services_ingests_upload_dir(tmp_path):
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "builtin.md").write_text(
+        "---\ndoc_id: builtin\ntitle: 内置\n---\n# 内置\n\n内置内容。\n",
+        encoding="utf-8",
+    )
     uploads = tmp_path / "uploads"
     uploads.mkdir()
     (uploads / "uploaded-faq.md").write_text(UPLOAD, encoding="utf-8")
@@ -19,7 +25,7 @@ async def test_build_services_ingests_upload_dir(tmp_path):
         _env_file=None,
         model_provider="mock",
         memory_backend="memory",
-        corpus_dir="data/corpus",
+        corpus_dir=str(corpus),
         upload_dir=str(uploads),
     )
 
@@ -27,6 +33,7 @@ async def test_build_services_ingests_upload_dir(tmp_path):
     try:
         hashes = await services.store.get_doc_hashes()
         assert "uploaded-faq" in hashes
-        assert len(hashes) > 1
+        assert "builtin" in hashes
+        assert len(hashes) == 2
     finally:
         await services.close()
