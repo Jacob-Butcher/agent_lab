@@ -37,6 +37,8 @@ sudo chown -R 10001:10001 data/uploads data/eval
 docker compose up -d --build
 ```
 
+> 升级到含混合检索的版本后需重新构建（依赖已变化）：`docker compose up -d --build`。
+
 3. 检查：
 
 ```bash
@@ -81,6 +83,17 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 
 > 安全提示：未配置 HTTPS 时 Token 可能被网络嗅探；建议用 Caddy/Nginx 反代并启用 TLS。
 > 同时建议在反代层限制请求体大小（如 `client_max_body_size 60m`），因为上传接口在鉴权前会先解析 multipart 请求体。
+
+## 检索链路
+
+检索流水线：查询扩展（LLM，可关）→ 向量检索（pgvector）与 BM25（jieba 分词）双路召回 → 加权 RRF 融合 → gte-rerank 重排（可关）。
+
+- 回退行为：mock 模式或未配置 Key 时扩展/重排自动关闭；扩展失败仅用原查询；BM25 异常回退纯向量；重排失败保留 RRF 顺序。
+- 索引生命周期：启动 ingest 后构建内存 BM25，上传/编辑/删除后自动重建；当前按单 worker 假设（多 worker / 大规模后续再做磁盘缓存或 ParadeDB）；重启后自动重建，无需手动操作。
+- `HYBRID_SEARCH_ENABLED=false` 时纯向量；`QUERY_EXPANSION_ENABLED=false` 跳过扩展；`RERANK_ENABLED=false` 跳过重排。
+- 管理页检索预览会返回 `mode`（如 `hybrid+expand+rerank`）和 `expanded_queries`，可用于观察各阶段效果；`RAG_BM25_WEIGHT` 默认 `0.4`，调大更偏向精确术语。
+- 依赖变更（jieba/rank_bm25/httpx）：已部署实例需 `docker compose up -d --build`，单独 `up -d` 不会安装新依赖。
+- jieba 首次分词会加载词典，启动略慢属正常。
 
 ## RAG 评测
 
@@ -132,6 +145,12 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `MAX_ZIP_UNCOMPRESSED` / `MAX_ZIP_ENTRIES` | DOCX/PPTX 解压限制（防 zip bomb） |
 | `EVAL_DIR` | 评测数据目录，默认 `data/eval` |
 | `EVAL_MAX_QUESTIONS` / `EVAL_MAX_GENERATE_PAIRS` | 评测集最大题数（默认 500）/ 单次生成最大题数（默认 100，范围 5–200） |
+| `HYBRID_SEARCH_ENABLED` | 混合检索开关，关闭则纯向量，默认 `true` |
+| `RAG_BM25_WEIGHT` | RRF 中 BM25 权重（0–1），默认 `0.4` |
+| `RAG_HYBRID_CANDIDATES` | 每查询每路候选数，默认 `20` |
+| `QUERY_EXPANSION_ENABLED` / `QUERY_EXPANSION_COUNT` | LLM 查询扩展开关 / 额外变体数（0–5），默认 `true` / `2`；mock 自动关 |
+| `RERANK_ENABLED` / `RERANK_MODEL` | 重排开关 / 模型，默认 `true` / `gte-rerank-v2`；mock 或无 Key 自动关 |
+| `RERANK_BASE_URL` / `RERANK_CANDIDATES` / `RERANK_TIMEOUT_SECONDS` | 重排接口地址（中国区默认）/ 送入重排候选数 / 超时秒数 |
 
 ## 验收清单（服务器）
 
