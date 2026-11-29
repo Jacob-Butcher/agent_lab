@@ -114,3 +114,95 @@ async def test_expansion_and_rerank_are_used_and_reported():
     assert result.expanded_queries == ["退款", "第二查询"]
     assert "expand" in result.mode and "rerank" in result.mode
     assert reranker.calls == 1
+
+
+class ExplodingReranker:
+    async def rerank(self, query, chunks, top_k):
+        raise RuntimeError("boom")
+
+
+async def test_rerank_exception_keeps_fused_order():
+    store = await _store(
+        {"a": "退款 3 到 7 个工作日", "b": "发票规则"}
+    )
+    embeddings = HashEmbeddings(16)
+    baseline = HybridRetriever(_settings(), embeddings, store)
+    await baseline.rebuild()
+    expected = await baseline.retrieve("退款", top_k=2, threshold=0.0)
+
+    retriever = HybridRetriever(
+        _settings(), embeddings, store, reranker=ExplodingReranker()
+    )
+    await retriever.rebuild()
+    result = await retriever.retrieve("退款", top_k=2, threshold=0.0)
+    assert [r.doc_id for r in result.chunks] == [
+        r.doc_id for r in expected.chunks
+    ]
+    assert "+rerank" not in result.mode
+
+
+async def test_bm25_failure_falls_back_to_dense():
+    store = await _store({"a": "退款 3 到 7 个工作日"})
+    retriever = HybridRetriever(_settings(), HashEmbeddings(16), store)
+    await retriever.rebuild()
+
+    def boom(query, limit):
+        raise RuntimeError("bm25 exploded")
+
+    retriever._bm25_rows = boom  # type: ignore[method-assign]
+    result = await retriever.retrieve("退款", top_k=2, threshold=0.0)
+    assert result.chunks
+    assert result.mode == "vector"
+
+
+async def test_rebuild_failure_keeps_old_index():
+    store = await _store({"a": "ThreadLocal 内存泄漏"})
+    retriever = HybridRetriever(_settings(), HashEmbeddings(16), store)
+    await retriever.rebuild()
+
+    async def boom():
+        raise RuntimeError("store down")
+
+    original = store.all_chunks
+    store.all_chunks = boom  # type: ignore[method-assign]
+    await retriever.rebuild()
+    store.all_chunks = original  # type: ignore[method-assign]
+    result = await retriever.retrieve("ThreadLocal", top_k=2, threshold=0.0)
+    assert any(row.doc_id == "a" for row in result.chunks)
+
+
+class FixedDenseStore(InMemoryChunkStore):
+    def __init__(self, dense):
+        super().__init__()
+        self.dense = dense
+
+    async def search(self, query_embedding, k, threshold):
+        return list(self.dense)
+
+
+async def test_both_routes_outrank_single_route():
+    from agentlab.models import Retrieved
+
+    store = FixedDenseStore(
+        [
+            Retrieved("a", 0, "a", "章节", "发票规则", 0.9),
+            Retrieved("b", 0, "b", "章节", "ThreadLocal 内存泄漏", 0.8),
+        ]
+    )
+    embeddings = HashEmbeddings(16)
+    for doc_id, text in (("a", "发票规则"), ("b", "ThreadLocal 内存泄漏")):
+        chunk = Chunk(doc_id, 0, doc_id, "章节", text)
+        await store.replace_doc(
+            doc_id, doc_id, [chunk], [embeddings.embed_query(text)]
+        )
+    hybrid = HybridRetriever(_settings(rag_bm25_weight=0.4), embeddings, store)
+    await hybrid.rebuild()
+    result = await hybrid.retrieve("ThreadLocal", top_k=2, threshold=0.0)
+    assert result.chunks[0].doc_id == "b"
+
+    dense_only = HybridRetriever(
+        _settings(rag_bm25_weight=0.0), embeddings, store
+    )
+    await dense_only.rebuild()
+    result = await dense_only.retrieve("ThreadLocal", top_k=2, threshold=0.0)
+    assert result.chunks[0].doc_id == "a"

@@ -65,18 +65,20 @@ class HybridRetriever:
                 if not chunks:
                     self._index = None
                     return
-                corpus = await asyncio.to_thread(
-                    lambda: [
+                def _build() -> tuple[list[list[str]], list[set[str]]]:
+                    corpus = [
                         tokenize(f"{c.title} {c.heading} {c.content}") for c in chunks
                     ]
-                )
+                    return corpus, [set(tokens) for tokens in corpus]
+
+                corpus, token_sets = await asyncio.to_thread(_build)
                 bm25 = await asyncio.to_thread(BM25Okapi, corpus)
             except Exception:
                 logger.warning(
                     "BM25 index rebuild failed, keeping old index", exc_info=True
                 )
                 return
-            self._index = (chunks, [set(tokens) for tokens in corpus], bm25)
+            self._index = (chunks, token_sets, bm25)
 
     async def _expand(self, query: str) -> list[str]:
         if self.expander is None:
@@ -190,8 +192,13 @@ class HybridRetriever:
             mode += "+expand"
         if self.reranker is not None and rows:
             limit = max(top_k, self.settings.rerank_candidates)
-            rows = await self.reranker.rerank(query, rows[:limit], top_k=top_k)
-            mode += "+rerank"
+            try:
+                rows = await self.reranker.rerank(query, rows[:limit], top_k=top_k)
+            except Exception:
+                logger.warning("rerank failed, keeping fused order", exc_info=True)
+                rows = rows[:top_k]
+            else:
+                mode += "+rerank"
         else:
             rows = rows[:top_k]
         return _result(rows, expanded, mode)

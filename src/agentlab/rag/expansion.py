@@ -35,7 +35,7 @@ def _text(content) -> str:
 
 class LlmQueryExpander:
     def __init__(self, chat, count: int) -> None:
-        self.chat = chat
+        self.chat = chat.bind(temperature=0) if hasattr(chat, "bind") else chat
         self.count = max(0, min(5, count))
 
     async def expand(self, query: str) -> list[str]:

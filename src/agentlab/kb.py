@@ -18,7 +18,7 @@ from agentlab.parsing.assemble import Asset, assemble
 from agentlab.parsing.base import sha256_bytes
 from agentlab.parsing.images import ImageOcr, build_ocr
 from agentlab.rag.corpus import load_doc, sha256_text
-from agentlab.rag.retriever import QueryRetriever, RetrievalResult, retrieve
+from agentlab.rag.retriever import IndexableRetriever, RetrievalResult, retrieve
 from agentlab.rag.splitter import split_markdown
 from agentlab.rag.store import ChunkStore
 
@@ -52,7 +52,7 @@ class KBManager:
         store: ChunkStore,
         embeddings: Embeddings,
         ocr: ImageOcr | None = None,
-        retriever: QueryRetriever | None = None,
+        retriever: IndexableRetriever | None = None,
     ) -> None:
         self.settings = settings
         self.store = store

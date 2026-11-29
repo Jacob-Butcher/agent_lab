@@ -22,6 +22,10 @@ class QueryRetriever(Protocol):
     ) -> RetrievalResult: ...
 
 
+class IndexableRetriever(QueryRetriever, Protocol):
+    async def rebuild(self) -> None: ...
+
+
 async def retrieve(
     query: str,
     embeddings: Embeddings,
