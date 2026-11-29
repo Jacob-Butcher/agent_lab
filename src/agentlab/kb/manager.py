@@ -7,7 +7,6 @@
 
 import asyncio
 import logging
-import sys
 from pathlib import Path
 
 from langchain_core.embeddings import Embeddings
@@ -24,17 +23,6 @@ from agentlab.rag.store import ChunkStore
 PREVIEW_CHARS = 200
 
 logger = logging.getLogger(__name__)
-
-# 兼容旧用法：历史上向量检索函数是 ``agentlab.kb.retrieve`` 模块级名字，
-# 测试会在运行时 monkeypatch 它。包化后在此把引用挂回包命名空间，
-# 并在 ``_retrieve`` 调用时动态读取，保证旧的替换钩子继续生效。
-sys.modules[__package__].retrieve = retrieve
-
-
-def _active_retrieve():
-    """返回当前生效的向量检索函数，优先读取包命名空间中的（可能被替换的）版本。"""
-    package = sys.modules.get(__package__)
-    return getattr(package, "retrieve", retrieve) if package is not None else retrieve
 
 
 class KBManager:
@@ -150,8 +138,7 @@ class KBManager:
             if self.retriever is not None:
                 result = await self.retriever.retrieve(query, top_k=k, threshold=th)
             else:
-                retrieve_fn = _active_retrieve()
-                result = await retrieve_fn(
+                result = await retrieve(
                     query, self.embeddings, self.store, top_k=k, threshold=th
                 )
             return result, k, th

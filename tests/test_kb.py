@@ -332,7 +332,7 @@ async def test_retrieve_full_clamps_parameters(tmp_path, monkeypatch):
         captured["th"] = threshold
         return RR(chunks=[], citations=[], context="")
 
-    monkeypatch.setattr("agentlab.kb.retrieve", fake_retrieve)
+    monkeypatch.setattr("agentlab.kb.manager.retrieve", fake_retrieve)
     await kb.retrieve_full("退款", top_k=999, threshold=2)
     assert captured == {"k": 20, "th": 1.0}
 
