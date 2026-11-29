@@ -69,6 +69,7 @@ async def test_stats_overview_counts(tmp_path):
             [
                 _question("q1", "factual"),
                 _question("q2", "semantic"),
+                _question("q3", "negative"),
             ],
         )
         storage.save_report(
@@ -92,9 +93,10 @@ async def test_stats_overview_counts(tmp_path):
         assert payload["kb"]["documents"] == 2
         assert payload["kb"]["chunks"] >= 2
         assert payload["eval"]["set_count"] == 1
-        assert payload["eval"]["question_count"] == 2
+        assert payload["eval"]["question_count"] == 3
         assert payload["eval"]["by_type"]["single_hop"] == 1
         assert payload["eval"]["by_type"]["multi_hop"] == 1
+        assert payload["eval"]["by_type"]["negative"] == 1
         assert payload["eval"]["report_count"] == 1
         assert payload["eval"]["latest"]["name"] == "report-1"
         assert payload["services"]["hybrid"] is True

@@ -9,13 +9,14 @@ from agentlab.eval import storage
 from agentlab.eval.generate import evalseed_available
 from agentlab.services import Services
 
-# 评测集存储的题型是 factual/semantic/distractor，总览沿用生成侧口径展示。
+# 评测集存储的题型是 factual/semantic/distractor/negative，总览沿用生成侧口径展示。
 _STORED_TO_SUMMARY_TYPE = {
     "factual": "single_hop",
     "semantic": "multi_hop",
     "distractor": "distractor",
+    "negative": "negative",
 }
-_SUMMARY_TYPES = ("single_hop", "multi_hop", "distractor")
+_SUMMARY_TYPES = ("single_hop", "multi_hop", "distractor", "negative")
 
 
 def _kb_block(docs: list[dict]) -> dict:
