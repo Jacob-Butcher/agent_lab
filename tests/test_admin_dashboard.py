@@ -50,3 +50,21 @@ async def test_dashboard_page_served(tmp_path):
             assert missing.status_code == 404
     finally:
         await services.close()
+
+
+async def test_admin_pages_handle_deep_links(tmp_path):
+    app, services = await _make_app(tmp_path)
+    try:
+        async with _client(app) as client:
+            kb = await client.get("/admin/kb")
+            ev = await client.get("/admin/eval")
+        assert "URLSearchParams" in kb.text
+        assert 'get("doc")' in kb.text
+        assert "URLSearchParams" in ev.text
+        assert 'get("set")' in ev.text
+        assert 'get("report")' in ev.text
+        assert "loadReport" in ev.text
+        assert "innerHTML" not in kb.text
+        assert "innerHTML" not in ev.text
+    finally:
+        await services.close()

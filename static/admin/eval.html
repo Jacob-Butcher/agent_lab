@@ -120,6 +120,7 @@
 const TOKEN_KEY = "kb_admin_token";
 let candidates = [];
 let lastReport = null;
+let deepLinkHandled = false;
 
 const jobButtons = () => [
   document.getElementById("fetch-btn"),
@@ -199,6 +200,7 @@ async function refreshStatus() {
     await refreshDocs();
     await refreshSets();
     await refreshReports();
+    await handleDeepLink();
   } catch (error) {
     if (error.message !== "unauthorized") toast(error.message, true);
   }
@@ -408,24 +410,45 @@ async function refreshReports() {
       div.tabIndex = 0;
       div.setAttribute("role", "button");
       div.textContent = item.name + "  " + fmtTime(item.created_at);
-      const load = async () => {
-        try {
-          const report = await api("/api/eval/reports/" + encodeURIComponent(item.name));
-          lastReport = report;
-          renderMetrics(report);
-          renderResults(report);
-          toast("已加载报告 " + item.name);
-        } catch (error) {
-          if (error.message !== "unauthorized") toast(error.message, true);
-        }
-      };
-      div.onclick = load;
+      div.onclick = () => loadReport(item.name);
       div.onkeydown = (event) => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); load(); }
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); loadReport(item.name); }
       };
       el.appendChild(div);
     }
   } catch (_) {}
+}
+async function loadReport(name) {
+  try {
+    const report = await api("/api/eval/reports/" + encodeURIComponent(name));
+    lastReport = report;
+    renderMetrics(report);
+    renderResults(report);
+    toast("已加载报告 " + name);
+    document.getElementById("metrics").scrollIntoView({ behavior: "smooth" });
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(error.message, true);
+  }
+}
+async function handleDeepLink() {
+  if (deepLinkHandled) return;
+  const params = new URLSearchParams(window.location.search);
+  const setName = params.get("set");
+  const reportName = params.get("report");
+  if (!setName && !reportName) return;
+  deepLinkHandled = true;
+  window.history.replaceState(null, "", "/admin/eval");
+  if (setName) {
+    const select = document.getElementById("set-select");
+    const exists = Array.from(select.options).some((option) => option.value === setName);
+    if (exists) {
+      select.value = setName;
+      select.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else {
+      toast("未找到评测集：" + setName, true);
+    }
+  }
+  if (reportName) await loadReport(reportName);
 }
 document.getElementById("token-btn").onclick = () => promptToken();
 document.getElementById("fetch-btn").onclick = fetchDocs;

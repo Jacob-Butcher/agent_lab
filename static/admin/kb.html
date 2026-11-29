@@ -95,6 +95,7 @@
 <script>
 const TOKEN_KEY = "kb_admin_token";
 let editing = null;
+let deepLinkHandled = false;
 
 function toast(message, isError = false) {
   const el = document.createElement("div");
@@ -182,9 +183,23 @@ async function loadDocs() {
       tr.appendChild(actions);
       tbody.appendChild(tr);
     }
+    handleDeepLink(data.docs);
   } catch (error) {
     if (error.message !== "unauthorized") toast(error.message, true);
   }
+}
+
+function handleDeepLink(docs) {
+  if (deepLinkHandled) return;
+  const target = new URLSearchParams(window.location.search).get("doc");
+  if (!target) return;
+  deepLinkHandled = true;
+  window.history.replaceState(null, "", "/admin/kb");
+  if (!docs.some((doc) => doc.doc_id === target)) {
+    toast("未找到文档：" + target, true);
+    return;
+  }
+  openEditor(target);
 }
 
 async function openEditor(docId) {

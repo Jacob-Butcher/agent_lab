@@ -55,6 +55,13 @@ docker compose logs -f app
 > `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`，并把 `EMBEDDING_MODEL` 改为 `text-embedding-v3`。
 > 若修改 `POSTGRES_PASSWORD`，请同步修改 `POSTGRES_DSN`。
 
+## 运营总览
+
+- `/admin`（或 `/admin/`）展示知识库文档/片段、评测集题量与题型分布、最新报告指标、当前检索模式与运行状态。
+- 点击最近文档跳转 `/admin/kb?doc=<id>`；点击评测集/报告跳转 `/admin/eval?set=<name>` / `?report=<name>`，页面会自动打开或选中。
+- 使用同一个 ADMIN_TOKEN（浏览器会话内保存）。
+- 评测目录不可读时总览降级显示知识库数据并给出错误提示。
+
 ## 知识库管理
 
 1. 在 `.env` 设置 `ADMIN_TOKEN`（用 `openssl rand -hex 32` 生成；建议只用 ASCII/十六进制字符）
