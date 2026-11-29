@@ -32,8 +32,8 @@ vi .env
 2. 构建并启动：
 
 ```bash
-mkdir -p data/uploads
-sudo chown -R 10001:10001 data/uploads
+mkdir -p data/uploads data/eval
+sudo chown -R 10001:10001 data/uploads data/eval
 docker compose up -d --build
 ```
 
@@ -77,10 +77,40 @@ docker compose logs -f app
 扫描版 PDF 暂不支持；`.doc`/`.ppt` 旧格式与 xlsx 暂不支持。只含图片的 DOCX/PPTX 需要开启 `IMAGE_OCR_ENABLED`（且配置 DashScope Key、非 mock）才能入库。
 
 Linux 服务器需在上线前保证 `data/uploads/` 对容器用户（UID 10001）可写（见服务器部署第 2 步）；
-SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uploads:z`）。
+SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uploads:z`、`./data/eval:/app/data/eval:z`）。
 
 > 安全提示：未配置 HTTPS 时 Token 可能被网络嗅探；建议用 Caddy/Nginx 反代并启用 TLS。
 > 同时建议在反代层限制请求体大小（如 `client_max_body_size 60m`），因为上传接口在鉴权前会先解析 multipart 请求体。
+
+## RAG 评测
+
+1. Docker 镜像包含评测依赖（evalseed/ragas），数据目录为 `data/eval/`（compose 已挂载）
+2. 打开 `http://<服务器>:8081/admin/eval`，输入同一个管理 Token
+3. 拉取知识库文档 → 生成候选题 → 勾选/编辑后保存为评测集 → 运行评测
+4. 生成与评审的模型跟随 `CHAT_MODEL` / `EMBEDDING_MODEL`（默认 `qwen-plus` / `text-embedding-v4`），
+   会产生 API 费用；建议先用 20–30 条题、关闭回答评审跑一轮检索指标
+5. 评测报告保存在 `data/eval/reports/`，可在页面下载
+
+本地开发需显式安装可选依赖组：`uv sync --group eval`。已部署实例需重新构建镜像
+（`docker compose up -d --build`）才会安装评测依赖，单独 `docker compose up -d` 不会生效；
+评测依赖会额外增加数百 MB 镜像体积。
+
+使用自带 compose 时 `EVAL_DIR` 必须保持 `data/eval`，与挂载路径一致（同 `UPLOAD_DIR`）。
+
+Linux 服务器首次部署需保证容器用户（UID 10001）可写评测目录：
+
+```bash
+mkdir -p data/eval
+sudo chown -R 10001:10001 data/eval
+```
+
+评测集与报告不入 git，可如下备份：
+
+```bash
+tar czf eval-backup.tgz data/eval/sets data/eval/reports
+```
+
+> 评测任务为单任务串行执行；页面轮询进度。evalseed 生成与 RAGAS 评审耗时取决于文档量与模型响应。
 
 ## 配置说明
 
@@ -100,6 +130,8 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 | `MAX_DOC_CHARS` | 解析后正文最大字符数，默认 200 万 |
 | `IMAGE_OCR_ENABLED` / `OCR_MODEL` | 图片文字识别开关与模型（mock 模式或未配置 DASHSCOPE_API_KEY 时自动关闭） |
 | `MAX_ZIP_UNCOMPRESSED` / `MAX_ZIP_ENTRIES` | DOCX/PPTX 解压限制（防 zip bomb） |
+| `EVAL_DIR` | 评测数据目录，默认 `data/eval` |
+| `EVAL_MAX_QUESTIONS` / `EVAL_MAX_GENERATE_PAIRS` | 评测集最大题数（默认 500）/ 单次生成最大题数（默认 100，范围 5–200） |
 
 ## 验收清单（服务器）
 
@@ -111,6 +143,7 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 - [ ] 重启后不重复入库（内容哈希去重）
 - [ ] 上传 txt/pdf/docx/pptx 后能在列表看到，检索结果带页/幻灯片编号（pdf/pptx）
 - [ ] `docker compose logs app` 无未处理异常
+- [ ] `/admin/eval` 能拉取文档、生成候选、保存评测集并跑出报告
 
 ## 测试
 

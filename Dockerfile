@@ -5,12 +5,12 @@ ARG UV_INDEX_URL=https://pypi.org/simple
 ENV UV_DEFAULT_INDEX=${UV_INDEX_URL}
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --group eval --no-install-project
 COPY src ./src
 COPY data ./data
 COPY demo ./demo
 COPY static ./static
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --group eval
 
 FROM python:3.12-slim
 WORKDIR /app

@@ -36,3 +36,14 @@ def test_env_example_contains_required_keys():
 def test_dockerignore_excludes_uploads():
     text = Path(".dockerignore").read_text(encoding="utf-8")
     assert "data/uploads/" in text
+
+
+def test_deploy_config_includes_eval():
+    dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+    assert dockerfile.count("--group eval") == 2
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+    assert "./data/eval:/app/data/eval" in compose
+    env = Path(".env.example").read_text(encoding="utf-8")
+    assert "EVAL_DIR=data/eval" in env
+    dockerignore = Path(".dockerignore").read_text(encoding="utf-8")
+    assert "data/eval/" in dockerignore
