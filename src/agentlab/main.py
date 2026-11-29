@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from agentlab.api.chat import create_router
 from agentlab.api.eval import create_eval_router
 from agentlab.api.kb import create_kb_router
+from agentlab.api.stats import create_stats_router
 from agentlab.config import Settings, get_settings
 from agentlab.kb import KbError
 from agentlab.services import Services, build_services
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(create_router())
     app.include_router(create_kb_router())
     app.include_router(create_eval_router())
+    app.include_router(create_stats_router())
     app.add_exception_handler(KbError, _kb_error_handler)
 
     @app.get("/health")
