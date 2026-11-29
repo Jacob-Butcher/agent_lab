@@ -18,7 +18,7 @@ from agentlab.parsing.assemble import Asset, assemble
 from agentlab.parsing.base import sha256_bytes
 from agentlab.parsing.images import ImageOcr, build_ocr
 from agentlab.rag.corpus import load_doc, sha256_text
-from agentlab.rag.retriever import retrieve
+from agentlab.rag.retriever import RetrievalResult, retrieve
 from agentlab.rag.splitter import split_markdown
 from agentlab.rag.store import ChunkStore
 
@@ -386,9 +386,12 @@ class KBManager:
                 raise KbError(403, "内置文档由 git 管理；如需修改请先编辑生成覆盖版本")
             raise KbError(404, f"文档不存在：{doc_id}")
 
-    async def search(
-        self, query: str, top_k: int | None = None, threshold: float | None = None
-    ) -> dict:
+    async def _retrieve(
+        self,
+        query: str,
+        top_k: int | None,
+        threshold: float | None,
+    ) -> tuple[RetrievalResult, int, float]:
         query = query.strip()
         if not query:
             raise KbError(400, "检索问题不能为空")
@@ -396,11 +399,31 @@ class KBManager:
         th = threshold if threshold is not None else self.settings.rag_score_threshold
         th = max(0.0, min(1.0, th))
         try:
-            result = await retrieve(
-                query, self.embeddings, self.store, top_k=k, threshold=th
+            return (
+                await retrieve(
+                    query, self.embeddings, self.store, top_k=k, threshold=th
+                ),
+                k,
+                th,
             )
         except Exception as exc:
+            logger.warning("retrieval failed", exc_info=True)
             raise KbError(502, "检索失败，请检查 embedding 配置或稍后重试") from exc
+
+    async def retrieve_full(
+        self,
+        query: str,
+        top_k: int | None = None,
+        threshold: float | None = None,
+    ) -> RetrievalResult:
+        """Return complete chunks (no preview truncation) for evaluation."""
+        result, _k, _th = await self._retrieve(query, top_k, threshold)
+        return result
+
+    async def search(
+        self, query: str, top_k: int | None = None, threshold: float | None = None
+    ) -> dict:
+        result, k, th = await self._retrieve(query, top_k, threshold)
         return {
             "results": [
                 {

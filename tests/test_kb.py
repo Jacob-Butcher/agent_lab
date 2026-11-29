@@ -304,3 +304,46 @@ async def test_search_rejects_empty_query(tmp_path):
     with pytest.raises(KbError) as exc:
         await kb.search("   ")
     assert exc.value.status == 400
+
+
+async def test_retrieve_full_returns_complete_chunks(tmp_path):
+    kb, store, corpus, _uploads = _manager(tmp_path, {"long.md": LONG_DOC})
+    await ingest_corpus_dirs([corpus, kb.upload_dir], store, kb.embeddings)
+    result = await kb.retrieve_full("退款", top_k=3, threshold=0.0)
+    assert result.chunks
+    assert any(len(chunk.content) > 200 for chunk in result.chunks)
+
+
+async def test_retrieve_full_rejects_empty_query(tmp_path):
+    kb, *_ = _manager(tmp_path)
+    with pytest.raises(KbError) as exc:
+        await kb.retrieve_full("   ")
+    assert exc.value.status == 400
+
+
+async def test_retrieve_full_clamps_parameters(tmp_path, monkeypatch):
+    kb, store, corpus, _uploads = _manager(tmp_path, {"builtin.md": DOC})
+    captured = {}
+
+    from agentlab.rag.retriever import RetrievalResult as RR
+
+    async def fake_retrieve(query, embeddings, store, top_k, threshold):
+        captured["k"] = top_k
+        captured["th"] = threshold
+        return RR(chunks=[], citations=[], context="")
+
+    monkeypatch.setattr("agentlab.kb.retrieve", fake_retrieve)
+    await kb.retrieve_full("退款", top_k=999, threshold=2)
+    assert captured == {"k": 20, "th": 1.0}
+
+
+async def test_retrieve_full_failure_returns_502(tmp_path):
+    embeddings = ToggleEmbeddings()
+    kb, store, corpus, _uploads = _manager(
+        tmp_path, {"builtin.md": DOC}, embeddings=embeddings
+    )
+    await ingest_corpus_dirs([corpus, kb.upload_dir], store, kb.embeddings)
+    embeddings.fail = True
+    with pytest.raises(KbError) as exc:
+        await kb.retrieve_full("退款")
+    assert exc.value.status == 502
