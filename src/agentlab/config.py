@@ -32,6 +32,18 @@ class Settings(BaseSettings):
 
     rag_top_k: int = 5
     rag_score_threshold: float = 0.30
+    hybrid_search_enabled: bool = True
+    rag_bm25_weight: float = 0.4
+    rag_hybrid_candidates: int = 20
+    query_expansion_enabled: bool = True
+    query_expansion_count: int = 2
+    rerank_enabled: bool = True
+    rerank_model: str = "gte-rerank-v2"
+    rerank_base_url: str = (
+        "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+    )
+    rerank_candidates: int = 20
+    rerank_timeout_seconds: float = 10.0
     ingest_on_startup: bool = True
     corpus_dir: str = "data/corpus"
     upload_dir: str = "data/uploads"
@@ -85,6 +97,16 @@ class Settings(BaseSettings):
             raise ValueError("EVAL_MAX_QUESTIONS must be positive")
         if not 5 <= self.eval_max_generate_pairs <= 200:
             raise ValueError("EVAL_MAX_GENERATE_PAIRS must be between 5 and 200")
+        if not 0.0 <= self.rag_bm25_weight <= 1.0:
+            raise ValueError("RAG_BM25_WEIGHT must be between 0 and 1")
+        if self.rag_hybrid_candidates <= 0:
+            raise ValueError("RAG_HYBRID_CANDIDATES must be positive")
+        if not 0 <= self.query_expansion_count <= 5:
+            raise ValueError("QUERY_EXPANSION_COUNT must be between 0 and 5")
+        if self.rerank_candidates <= 0:
+            raise ValueError("RERANK_CANDIDATES must be positive")
+        if self.rerank_timeout_seconds <= 0:
+            raise ValueError("RERANK_TIMEOUT_SECONDS must be positive")
 
 
 @lru_cache

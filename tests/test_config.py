@@ -72,3 +72,27 @@ def test_invalid_eval_limits_rejected():
         _settings(model_provider="mock", eval_max_questions=0).validate_runtime()
     with pytest.raises(ValueError, match="EVAL_MAX_GENERATE_PAIRS"):
         _settings(model_provider="mock", eval_max_generate_pairs=4).validate_runtime()
+
+
+def test_hybrid_defaults():
+    s = _settings()
+    assert s.hybrid_search_enabled is True
+    assert s.rag_bm25_weight == 0.4
+    assert s.rag_hybrid_candidates == 20
+    assert s.query_expansion_enabled is True
+    assert s.query_expansion_count == 2
+    assert s.rerank_enabled is True
+    assert s.rerank_model == "gte-rerank-v2"
+    assert s.rerank_candidates == 20
+    assert s.rerank_timeout_seconds == 10
+
+
+def test_invalid_hybrid_settings_rejected():
+    with pytest.raises(ValueError, match="RAG_BM25_WEIGHT"):
+        _settings(model_provider="mock", rag_bm25_weight=1.5).validate_runtime()
+    with pytest.raises(ValueError, match="RAG_HYBRID_CANDIDATES"):
+        _settings(model_provider="mock", rag_hybrid_candidates=0).validate_runtime()
+    with pytest.raises(ValueError, match="QUERY_EXPANSION_COUNT"):
+        _settings(model_provider="mock", query_expansion_count=6).validate_runtime()
+    with pytest.raises(ValueError, match="RERANK_TIMEOUT_SECONDS"):
+        _settings(model_provider="mock", rerank_timeout_seconds=0).validate_runtime()
