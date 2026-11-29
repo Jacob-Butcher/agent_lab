@@ -38,21 +38,6 @@ def tokenize(text: str) -> list[str]:
     ]
 
 
-def _result(rows, expanded, mode) -> RetrievalResult:
-    citations = [row.to_citation() for row in rows]
-    context = "\n\n".join(
-        f"[{row.doc_id}#{row.chunk_index}] {row.title} / {row.heading}\n{row.content}"
-        for row in rows
-    )
-    return RetrievalResult(
-        chunks=rows,
-        citations=citations,
-        context=context,
-        expanded_queries=expanded,
-        mode=mode,
-    )
-
-
 class HybridRetriever:
     def __init__(
         self,
@@ -213,4 +198,6 @@ class HybridRetriever:
                 mode += "+rerank"
         else:
             rows = rows[:top_k]
-        return _result(rows, expanded, mode)
+        return RetrievalResult.from_chunks(
+            rows, mode=mode, expanded_queries=expanded
+        )

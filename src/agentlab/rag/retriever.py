@@ -15,6 +15,27 @@ class RetrievalResult:
     expanded_queries: list[str] = field(default_factory=list)
     mode: str = "vector"
 
+    @classmethod
+    def from_chunks(
+        cls,
+        chunks: list[Retrieved],
+        mode: str = "vector",
+        expanded_queries: list[str] | None = None,
+    ) -> "RetrievalResult":
+        """由检索结果统一生成引用与上下文，避免多处重复拼接。"""
+        citations = [row.to_citation() for row in chunks]
+        context = "\n\n".join(
+            f"[{row.doc_id}#{row.chunk_index}] {row.title} / {row.heading}\n{row.content}"
+            for row in chunks
+        )
+        return cls(
+            chunks=chunks,
+            citations=citations,
+            context=context,
+            expanded_queries=list(expanded_queries or []),
+            mode=mode,
+        )
+
 
 class QueryRetriever(Protocol):
     async def retrieve(
@@ -45,9 +66,4 @@ async def retrieve(
         seen.add(key)
         unique.append(row)
 
-    citations = [row.to_citation() for row in unique]
-    context = "\n\n".join(
-        f"[{row.doc_id}#{row.chunk_index}] {row.title} / {row.heading}\n{row.content}"
-        for row in unique
-    )
-    return RetrievalResult(chunks=unique, citations=citations, context=context)
+    return RetrievalResult.from_chunks(unique)
