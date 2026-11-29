@@ -34,6 +34,11 @@ def test_tokenize_keeps_identifiers_and_chinese():
     assert "内存" in tokens
 
 
+def test_tokenize_drops_stopwords():
+    assert tokenize("你是") == []
+    assert tokenize("怎么退款") == ["退款"]
+
+
 async def test_bm25_hits_exact_identifier():
     store = await _store(
         {

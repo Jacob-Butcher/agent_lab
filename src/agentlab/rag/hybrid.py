@@ -17,13 +17,25 @@ logger = logging.getLogger(__name__)
 
 RRF_K = 60
 _IDENTIFIER = re.compile(r"[a-z0-9_.#$/\-]+")
+# 停用词不参与 BM25：否则「你是」这类短查询会命中所有含「你/是」的片段。
+STOPWORDS = frozenset(
+    """
+    的 了 是 在 我 你 他 她 它 我们 你们 他们 和 与 或 也 都 就 而 及 等
+    这 那 有 无 不 很 会 要 可以 怎么 什么 如何 为什么 哪 哪些 吗 呢 吧
+    啊 呀 嘛 请 问 一下 一个 关于 对于 以及 是否 能否
+    """.split()
+)
 
 
 def tokenize(text: str) -> list[str]:
     lowered = text.lower()
     tokens = [t.strip() for t in jieba.lcut_for_search(lowered) if t.strip()]
     tokens += _IDENTIFIER.findall(lowered)
-    return [t for t in tokens if any(ch.isalnum() for ch in t)]
+    return [
+        t
+        for t in tokens
+        if any(ch.isalnum() for ch in t) and t not in STOPWORDS
+    ]
 
 
 def _result(rows, expanded, mode) -> RetrievalResult:
