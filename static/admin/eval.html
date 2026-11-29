@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG 评测 · Agent Lab</title>
+<style>
+  :root { --bg:#0f1117; --panel:#171a23; --line:#2a2f3d; --text:#e6e9f0; --muted:#98a2b3; --accent:#4f8cff; --danger:#ff5d5d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:14px 22px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; }
+  a { color:var(--accent); text-decoration:none; }
+  main { max-width:1100px; margin:0 auto; padding:20px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:14px; margin:0 0 12px; color:var(--muted); font-weight:600; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:7px 14px; cursor:pointer; font-size:13px; }
+  button.secondary { background:#2a2f3d; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  input, select, textarea { background:#0e1118; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 8px; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .muted { color:var(--muted); font-size:12px; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:999px; background:#2a2f3d; }
+  .err { color:var(--danger); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; }
+  .metric { background:#0e1118; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .metric b { display:block; font-size:18px; margin-top:4px; }
+  #toast { position:fixed; top:14px; right:14px; display:grid; gap:8px; z-index:50; }
+  .toast { background:#222838; border:1px solid var(--line); border-radius:8px; padding:9px 13px; font-size:13px; }
+  .toast.error { border-color:var(--danger); }
+  textarea { width:100%; min-height:120px; font-family:ui-monospace,Menlo,monospace; }
+  @media (max-width:700px) { header { flex-wrap:wrap; gap:8px; } main { padding:12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>RAG 评测</h1>
+  <div class="row">
+    <a href="/admin/kb">知识库</a>
+    <button class="secondary" id="token-btn">设置 Token</button>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>状态</h2>
+    <div class="row" id="status">加载中…</div>
+  </section>
+
+  <section>
+    <h2>1. 文档</h2>
+    <div class="row">
+      <button id="fetch-btn">拉取知识库文档</button>
+      <span class="muted" id="fetch-msg"></span>
+    </div>
+    <div id="docs" class="muted" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>2. 生成候选（evalseed）</h2>
+    <div class="row" style="margin-bottom:8px">
+      <label class="muted">文档过滤（可选，逗号分隔 doc_id）<input id="gen-docs" placeholder="pdf-xxx,pdf-yyy" style="width:220px"></label>
+    </div>
+    <div class="row">
+      <label class="muted">题数 <input id="n-pairs" type="number" min="5" max="200" value="30" style="width:70px"></label>
+      <label class="muted"><input type="checkbox" id="t-single" checked> single_hop</label>
+      <label class="muted"><input type="checkbox" id="t-multi" checked> multi_hop</label>
+      <label class="muted"><input type="checkbox" id="t-distract"> distractor</label>
+      <button id="gen-btn">生成候选</button>
+      <span class="muted" id="gen-msg"></span>
+    </div>
+    <div style="margin-top:12px; overflow:auto; max-height:360px">
+      <table>
+        <thead><tr><th>选</th><th>问题</th><th>参考答案</th><th>doc/page</th><th>类型</th><th>来源</th></tr></thead>
+        <tbody id="candidates"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="set-name" aria-label="评测集名称" placeholder="评测集名称，如 golden-v1" style="width:220px">
+      <button id="save-set-btn">保存勾选题为评测集</button>
+      <span class="muted" id="save-msg"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. 评测集与运行</h2>
+    <div class="row">
+      <select id="set-select" aria-label="选择评测集"></select>
+      <button class="secondary" id="refresh-sets-btn">刷新</button>
+      <label class="muted">top_k <input id="top-k" type="number" min="1" max="20" value="10" style="width:60px"></label>
+      <label class="muted">阈值 <input id="threshold" type="number" min="0" max="1" step="0.01" value="0.30" style="width:70px"></label>
+      <label class="muted"><input type="checkbox" id="judge" checked> 回答质量评审（较慢/耗额度）</label>
+      <button id="run-btn">运行评测</button>
+      <span class="muted" id="run-msg"></span>
+    </div>
+    <div class="grid" id="metrics" style="margin-top:12px"></div>
+    <div style="margin-top:12px; overflow:auto; max-height:420px">
+      <table>
+        <thead><tr><th>id</th><th>问题</th><th>命中</th><th>回答</th><th>评审</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="secondary" id="download-btn">下载本次报告</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. 历史报告</h2>
+    <div class="row"><button class="secondary" id="refresh-reports-btn">刷新</button>
+      <span class="muted" id="reports-msg"></span></div>
+    <div id="reports" class="muted" style="margin-top:8px"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const TOKEN_KEY = "kb_admin_token";
+let candidates = [];
+let lastReport = null;
+
+const jobButtons = () => [
+  document.getElementById("fetch-btn"),
+  document.getElementById("gen-btn"),
+  document.getElementById("run-btn"),
+];
+function setJobButtons(disabled) {
+  jobButtons().forEach((btn) => { btn.disabled = disabled; });
+}
+function fmtTime(iso) {
+  if (!iso) return "—";
+  try { return new Date(iso).toLocaleString(); } catch (_) { return iso; }
+}
+function token() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
+function toast(message, isError = false) {
+  const el = document.createElement("div");
+  el.className = "toast" + (isError ? " error" : "");
+  el.textContent = message;
+  document.getElementById("toast").appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+async function api(path, options = {}) {
+  const headers = Object.assign({}, options.headers || {}, { "X-Admin-Token": token() });
+  const response = await fetch(path, Object.assign({}, options, { headers }));
+  if (response.status === 401) {
+    sessionStorage.removeItem(TOKEN_KEY);
+    promptToken("令牌无效，请重新输入");
+    throw new Error("unauthorized");
+  }
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (_) { data = { detail: text }; }
+  if (!response.ok) {
+    const detail = data && data.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : "HTTP " + response.status;
+    throw new Error(detail);
+  }
+  return data;
+}
+function promptToken(message) {
+  const value = window.prompt(message || "请输入管理令牌 ADMIN_TOKEN", token());
+  if (value === null) return false;
+  const trimmed = value.trim();
+  if (!trimmed) { sessionStorage.removeItem(TOKEN_KEY); return false; }
+  sessionStorage.setItem(TOKEN_KEY, trimmed);
+  refreshStatus();
+  return true;
+}
+function setText(id, text) { document.getElementById(id).textContent = text; }
+async function waitJob(jobId, label, onDone) {
+  const started = Date.now();
+  while (Date.now() - started < 15 * 60 * 1000) {
+    const job = await api("/api/eval/jobs/" + encodeURIComponent(jobId));
+    setText(label, `${job.status} ${job.progress || 0}% ${job.message || ""}`);
+    if (job.status === "done") { await onDone(job.result); await refreshStatus(); return; }
+    if (job.status === "error") { toast(job.error || "任务失败", true); await refreshStatus(); return; }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  toast("任务超时，请刷新查看", true);
+}
+async function refreshStatus() {
+  try {
+    const s = await api("/api/eval/status");
+    const el = document.getElementById("status");
+    el.textContent = "";
+    const add = (label, value, ok) => {
+      const span = document.createElement("span");
+      span.className = "badge";
+      span.textContent = `${label}: ${value}`;
+      if (ok === false) span.classList.add("err");
+      el.appendChild(span);
+    };
+    add("evalseed", s.evalseed ? "已安装" : "未安装", s.evalseed);
+    add("ragas", s.ragas ? "已安装" : "未安装", s.ragas);
+    add("LLM", s.llm_ready ? "就绪" : "未配置", s.llm_ready);
+    add("文档", s.doc_count, true);
+    add("任务", s.busy ? "运行中" : "空闲", !s.busy);
+    await refreshDocs();
+    await refreshSets();
+    await refreshReports();
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(error.message, true);
+  }
+}
+async function refreshDocs() {
+  try {
+    const data = await api("/api/eval/docs");
+    const el = document.getElementById("docs");
+    el.textContent = data.docs.length
+      ? "已拉取：" + data.docs.map((d) => d.doc_id + "(" + d.pages + "页)").join("、")
+      : "尚未拉取文档";
+  } catch (_) {}
+}
+async function fetchDocs() {
+  setJobButtons(true);
+  try {
+    const job = await api("/api/eval/fetch", { method: "POST" });
+    await waitJob(job.id, "fetch-msg", async () => { await refreshDocs(); toast("文档已拉取"); });
+  } catch (error) { if (error.message !== "unauthorized") toast(error.message, true); }
+  finally { setJobButtons(false); await refreshStatus(); }
+}
+function renderCandidates() {
+  const tbody = document.getElementById("candidates");
+  tbody.textContent = "";
+  candidates.forEach((c, index) => {
+    const tr = document.createElement("tr");
+    const check = document.createElement("input");
+    check.type = "checkbox"; check.checked = false; check.dataset.index = index;
+    const td0 = document.createElement("td"); td0.appendChild(check);
+    const td1 = document.createElement("td");
+    const q = document.createElement("textarea"); q.style.minHeight = "48px"; q.value = c.question; q.dataset.field = "question";
+    q.setAttribute("aria-label", "问题");
+    td1.appendChild(q);
+    const td2 = document.createElement("td");
+    const a = document.createElement("textarea"); a.style.minHeight = "48px"; a.value = c.answer; a.dataset.field = "answer";
+    a.setAttribute("aria-label", "参考答案");
+    td2.appendChild(a);
+    const td3 = document.createElement("td");
+    td3.textContent = c.doc_id + " / ";
+    const pageInput = document.createElement("input");
+    pageInput.type = "number"; pageInput.min = "0"; pageInput.value = c.page;
+    pageInput.dataset.field = "page"; pageInput.style.width = "64px";
+    pageInput.setAttribute("aria-label", "页码");
+    td3.appendChild(pageInput);
+    const td4 = document.createElement("td"); td4.textContent = c.type;
+    const td5 = document.createElement("td");
+    td5.textContent = (c.context_preview || "").slice(0, 120);
+    tr.append(td0, td1, td2, td3, td4, td5);
+    tbody.appendChild(tr);
+  });
+}
+async function generateCandidates() {
+  const types = [];
+  if (document.getElementById("t-single").checked) types.push("single_hop");
+  if (document.getElementById("t-multi").checked) types.push("multi_hop");
+  if (document.getElementById("t-distract").checked) types.push("distractor");
+  if (types.length === 0) { toast("请至少选择一种题型", true); return; }
+  const nPairs = Number(document.getElementById("n-pairs").value);
+  if (!Number.isFinite(nPairs) || nPairs < 5 || nPairs > 200) { toast("题数需在 5-200 之间", true); return; }
+  const docs = document.getElementById("gen-docs").value.split(",").map((s) => s.trim()).filter(Boolean);
+  setJobButtons(true);
+  try {
+    const body = { n_pairs: nPairs, types };
+    if (docs.length) body.docs = docs;
+    const job = await api("/api/eval/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    await waitJob(job.id, "gen-msg", (result) => {
+      candidates = result.candidates || [];
+      renderCandidates();
+      toast("生成了 " + candidates.length + " 条候选");
+    });
+  } catch (error) { if (error.message !== "unauthorized") toast(error.message, true); }
+  finally { setJobButtons(false); await refreshStatus(); }
+}
+async function saveSet() {
+  const name = document.getElementById("set-name").value.trim();
+  if (!name) { toast("请填写评测集名称", true); return; }
+  const selected = [];
+  for (const check of document.querySelectorAll("#candidates input[type=checkbox]")) {
+    if (!check.checked) continue;
+    const index = Number(check.dataset.index);
+    const base = candidates[index];
+    const row = check.closest("tr");
+    const question = row.querySelector("textarea[data-field=question]").value.trim();
+    const answer = row.querySelector("textarea[data-field=answer]").value.trim();
+    const pageRaw = row.querySelector("input[data-field=page]").value.trim();
+    if (pageRaw === "") { toast("请填写页码", true); return; }
+    const page = Number(pageRaw);
+    const relevant = base.type === "distractor" ? [] : [{ doc_id: base.doc_id, page }];
+    selected.push({
+      id: "q" + String(selected.length + 1).padStart(3, "0"),
+      question,
+      type: base.type,
+      relevant,
+      reference_answer: answer,
+      notes: "evalseed:" + base.qa_type,
+    });
+  }
+  if (!selected.length) { toast("至少选择一条", true); return; }
+  const exists = Array.from(document.getElementById("set-select").options).some((option) => option.value === name);
+  if (exists && !window.confirm("评测集已存在，是否覆盖？")) return;
+  try {
+    await api("/api/eval/sets/" + encodeURIComponent(name), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ questions: selected }),
+    });
+    toast("已保存评测集 " + name);
+    await refreshSets();
+    document.getElementById("set-select").value = name;
+  } catch (error) { if (error.message !== "unauthorized") toast(error.message, true); }
+}
+async function refreshSets() {
+  try {
+    const data = await api("/api/eval/sets");
+    const select = document.getElementById("set-select");
+    const current = select.value;
+    select.textContent = "";
+    for (const item of data.sets) {
+      const option = document.createElement("option");
+      option.value = item.name; option.textContent = item.name + " (" + item.count + ")";
+      select.appendChild(option);
+    }
+    if (current) select.value = current;
+  } catch (_) {}
+}
+function renderMetrics(report) {
+  const box = document.getElementById("metrics");
+  box.textContent = "";
+  const add = (label, value) => {
+    const div = document.createElement("div");
+    div.className = "metric";
+    const span = document.createElement("span"); span.className = "muted"; span.textContent = label;
+    const b = document.createElement("b"); b.textContent = value == null ? "—" : Number(value).toFixed(3);
+    div.append(span, b); box.appendChild(div);
+  };
+  for (const [key, value] of Object.entries(report.retrieval || {})) add(key, value);
+  for (const [key, value] of Object.entries(report.answer || {})) add("answer." + key, value);
+}
+function renderResults(report) {
+  const tbody = document.getElementById("results");
+  tbody.textContent = "";
+  for (const item of report.per_question || []) {
+    const tr = document.createElement("tr");
+    const cells = [
+      item.id,
+      item.question,
+      (item.retrieved || []).map((r) => (r.relevant ? "✓" : "×") + r.doc_id + "#" + r.chunk_index).join(", "),
+      item.answer,
+      item.scores ? JSON.stringify(item.scores) : "—",
+    ];
+    for (const value of cells) {
+      const td = document.createElement("td"); td.textContent = String(value); tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+}
+async function runEvaluation() {
+  const set = document.getElementById("set-select").value;
+  if (!set) { toast("没有评测集", true); return; }
+  const topK = Number(document.getElementById("top-k").value);
+  if (!Number.isInteger(topK) || topK < 1 || topK > 20) { toast("top_k 需在 1-20 之间", true); return; }
+  const threshold = Number(document.getElementById("threshold").value);
+  if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) { toast("阈值需在 0-1 之间", true); return; }
+  setJobButtons(true);
+  try {
+    const job = await api("/api/eval/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        set,
+        top_k: topK,
+        threshold,
+        judge: document.getElementById("judge").checked,
+      }),
+    });
+    await waitJob(job.id, "run-msg", (report) => {
+      lastReport = report;
+      renderMetrics(report); renderResults(report);
+      toast("评测完成");
+      refreshReports();
+    });
+  } catch (error) { if (error.message !== "unauthorized") toast(error.message, true); }
+  finally { setJobButtons(false); await refreshStatus(); }
+}
+function downloadReport() {
+  if (!lastReport) { toast("还没有本次报告", true); return; }
+  const blob = new Blob([JSON.stringify(lastReport, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "eval-report.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+async function refreshReports() {
+  try {
+    const data = await api("/api/eval/reports");
+    const el = document.getElementById("reports");
+    el.textContent = "";
+    if (!data.reports.length) { el.textContent = "暂无报告"; return; }
+    for (const item of data.reports) {
+      const div = document.createElement("div");
+      div.style.cursor = "pointer";
+      div.tabIndex = 0;
+      div.setAttribute("role", "button");
+      div.textContent = item.name + "  " + fmtTime(item.created_at);
+      const load = async () => {
+        try {
+          const report = await api("/api/eval/reports/" + encodeURIComponent(item.name));
+          lastReport = report;
+          renderMetrics(report);
+          renderResults(report);
+          toast("已加载报告 " + item.name);
+        } catch (error) {
+          if (error.message !== "unauthorized") toast(error.message, true);
+        }
+      };
+      div.onclick = load;
+      div.onkeydown = (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); load(); }
+      };
+      el.appendChild(div);
+    }
+  } catch (_) {}
+}
+document.getElementById("token-btn").onclick = () => promptToken();
+document.getElementById("fetch-btn").onclick = fetchDocs;
+document.getElementById("gen-btn").onclick = generateCandidates;
+document.getElementById("save-set-btn").onclick = saveSet;
+document.getElementById("refresh-sets-btn").onclick = refreshSets;
+document.getElementById("run-btn").onclick = runEvaluation;
+document.getElementById("download-btn").onclick = downloadReport;
+document.getElementById("refresh-reports-btn").onclick = refreshReports;
+if (token()) refreshStatus(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+</script>
+</body>
+</html>

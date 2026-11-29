@@ -203,3 +203,18 @@ async def test_eval_run_judge_requires_key(tmp_path):
         assert response.status_code == 400
     finally:
         await services.close()
+
+
+async def test_eval_page_served(tmp_path):
+    app, services = await _make_app(tmp_path)
+    try:
+        async with _client(app) as client:
+            page = await client.get("/admin/eval")
+            kb = await client.get("/admin/kb")
+        assert page.status_code == 200
+        assert "RAG 评测" in page.text
+        assert 'id="gen-btn"' in page.text
+        assert "innerHTML" not in page.text
+        assert 'href="/admin/eval"' in kb.text
+    finally:
+        await services.close()
