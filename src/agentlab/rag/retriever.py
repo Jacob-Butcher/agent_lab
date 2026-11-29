@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langchain_core.embeddings import Embeddings
 
@@ -11,6 +11,8 @@ class RetrievalResult:
     chunks: list[Retrieved]
     citations: list[dict]
     context: str
+    expanded_queries: list[str] = field(default_factory=list)
+    mode: str = "vector"
 
 
 async def retrieve(
