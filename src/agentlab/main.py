@@ -1,3 +1,5 @@
+"""应用入口：装配 FastAPI、lifespan、异常处理与静态资源挂载。"""
+
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from agentlab.services import Services, build_services
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """启动时构建服务（若未注入），关闭时释放自身拥有的资源。"""
     owned = False
     if app.state.services is None:
         settings: Settings = app.state.settings
@@ -33,6 +36,7 @@ async def _kb_error_handler(request: Request, exc: KbError) -> JSONResponse:
 
 
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
+    """构建 FastAPI 应用；可注入 settings/services 便于测试。"""
     settings = settings or get_settings()
     app = FastAPI(title="Agent Lab 智能客服", lifespan=lifespan)
     app.state.settings = settings
@@ -57,6 +61,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             {"status": "ready" if ok else "degraded"}, status_code=200 if ok else 503
         )
 
+    # 管理页路由必须先于 /admin 的 StaticFiles 挂载注册，否则会被静态目录接管。
     admin_dir = Path(__file__).resolve().parents[2] / "static" / "admin"
     admin_page = admin_dir / "kb.html"
     if admin_page.is_file():
@@ -88,6 +93,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             "/admin", StaticFiles(directory=str(admin_dir), html=True), name="admin"
         )
 
+    # demo 挂在根路径，必须最后注册，避免遮蔽上方的 API 与管理页路由。
     demo_dir = Path(settings.demo_dir)
     if demo_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(demo_dir), html=True), name="demo")

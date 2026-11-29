@@ -1,3 +1,5 @@
+"""候选题目生成：调用 evalseed 流水线从分页文档生成问答对，并适配存储结构。"""
+
 import asyncio
 import importlib.util
 import json
@@ -15,10 +17,12 @@ ALLOWED_TYPES = {"single_hop", "multi_hop", "distractor"}
 
 
 class EvalUnavailable(RuntimeError):
+    """评测依赖缺失或模型调用不可用。"""
     pass
 
 
 def evalseed_available() -> bool:
+    """检查 evalseed 是否已安装。"""
     return importlib.util.find_spec("evalseed") is not None
 
 
@@ -37,7 +41,7 @@ def _parse_json_object(content: str) -> dict[str, Any]:
 
 
 class DashScopeJudge:
-    """evalseed Judge protocol backed by DashScope's OpenAI-compatible chat."""
+    """基于 DashScope OpenAI 兼容接口实现的 evalseed Judge 协议。"""
 
     def __init__(self, settings: Settings, client=None) -> None:
         if settings.is_mock or not settings.dashscope_api_key:
@@ -75,6 +79,7 @@ class DashScopeJudge:
         return self._client.chat.completions.create(**kwargs)
 
     def judge(self, system: str, user: str) -> dict[str, Any]:
+        """以 JSON 模式请求评委打分；不支持时回退到普通模式。"""
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
@@ -103,6 +108,7 @@ class DashScopeJudge:
             raise JudgeError(str(exc)) from exc
 
     def generate(self, system: str, user: str) -> str:
+        """请求纯文本生成（供 evalseed 使用）。"""
         try:
             response = self._request(
                 [
@@ -140,6 +146,7 @@ async def generate_candidates(
     docs: list[str] | None,
     job,
 ) -> dict[str, Any]:
+    """生成候选题目；失败时抛 EvalUnavailable/ValueError，并清理临时目录。"""
     if not evalseed_available():
         raise EvalUnavailable("评测依赖未安装，请运行 uv sync --group eval")
     invalid = set(types) - ALLOWED_TYPES

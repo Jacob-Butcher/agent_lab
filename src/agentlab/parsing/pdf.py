@@ -1,3 +1,5 @@
+"""PDF 解析：逐页抽取文字与表格，写入页码标记，并拒绝无文字的扫描件。"""
+
 import io
 import logging
 from pathlib import Path
@@ -29,6 +31,7 @@ def _page_content(page) -> tuple[str, list[list[list[str | None]]]]:
     )
     bboxes = [table.bbox for table in tables]
     if bboxes:
+        # 正文抽取时排除落在表格 bbox 内的字符，避免表格文字在正文与表格块里重复出现。
         def outside_table(obj):
             if obj.get("object_type") != "char":
                 return True
@@ -65,6 +68,7 @@ def _parse_pages(pdf: pdfplumber.PDF, filename: str, settings: Settings) -> Pars
         ]
         if not text and not table_blocks:
             continue
+        # 每页先写一个页码标记块，切块后可据此还原引用页码。
         blocks.append(Block("page", text=f"第 {number} 页"))
         if text:
             blocks.append(Block("text", text=text))
@@ -76,6 +80,7 @@ def _parse_pages(pdf: pdfplumber.PDF, filename: str, settings: Settings) -> Pars
 
 
 def parse_pdf(filename: str, data: bytes, settings: Settings) -> ParsedDocument:
+    """解析 PDF；加密或损坏时统一抛 ParseError。"""
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             return _parse_pages(pdf, filename, settings)

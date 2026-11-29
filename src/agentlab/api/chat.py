@@ -1,3 +1,5 @@
+"""聊天路由：以 SSE 流式返回模型 token、引用与最终答案。"""
+
 import asyncio
 import json
 from typing import Annotated, Any
@@ -10,11 +12,14 @@ from agentlab.services import Services
 
 
 class ChatRequest(BaseModel):
+    """聊天请求体：session_id 受字符集与长度约束，message 非空。"""
+
     session_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
     message: str = Field(min_length=1)
 
 
 def get_services(request: Request) -> Services:
+    """从应用状态取服务；未就绪时返回 503。"""
     services = request.app.state.services
     if services is None:
         raise HTTPException(status_code=503, detail="services not ready")
@@ -38,6 +43,7 @@ def _chunk_text(content: Any) -> str:
 
 
 def create_router() -> APIRouter:
+    """构建聊天与历史消息路由。"""
     router = APIRouter()
     locks: dict[str, asyncio.Lock] = {}
 
@@ -55,6 +61,7 @@ def create_router() -> APIRouter:
         lock = locks.setdefault(body.session_id, asyncio.Lock())
 
         async def events():
+            # SSE 事件：meta 建会话 → token 增量 → citation 引用 → done 收尾 / error 兜底。
             yield _sse("meta", {"session_id": body.session_id})
             citations: list[dict] = []
             answer = ""
@@ -85,6 +92,7 @@ def create_router() -> APIRouter:
                     {"code": "internal_error", "message": "服务暂时不可用，请稍后重试。"},
                 )
 
+        # X-Accel-Buffering: no 让 Nginx 反代不缓冲，保证流式输出实时到达浏览器。
         return EventSourceResponse(
             events(),
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

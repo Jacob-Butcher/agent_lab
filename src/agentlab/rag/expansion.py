@@ -1,3 +1,5 @@
+"""查询扩展：用 LLM 生成同义/术语变体，超时或失败时退回原查询。"""
+
 import asyncio
 import logging
 import re
@@ -7,6 +9,7 @@ from agentlab.config import Settings
 
 logger = logging.getLogger(__name__)
 
+# 扩展只是锦上添花：超时即放弃并保留原查询，避免拖慢首字延迟。
 EXPANSION_TIMEOUT_SECONDS = 10.0
 MAX_QUERY_CHARS = 200
 _NUMBERING = re.compile(r"^\s*(?:[-*•]|\d+[.、)])\s*")
@@ -18,6 +21,8 @@ PROMPT = (
 
 
 class QueryExpander(Protocol):
+    """查询扩展协议，返回至少包含原查询的查询列表。"""
+
     async def expand(self, query: str) -> list[str]: ...
 
 
@@ -34,6 +39,8 @@ def _text(content) -> str:
 
 
 class LlmQueryExpander:
+    """基于 chat 模型的查询扩展实现，结果去重并限制条数。"""
+
     def __init__(self, chat, count: int) -> None:
         self.chat = chat.bind(temperature=0) if hasattr(chat, "bind") else chat
         self.count = max(0, min(5, count))
@@ -60,6 +67,7 @@ class LlmQueryExpander:
             logger.warning("query expansion failed: %s", exc)
             return [query]
 
+        # 原查询始终排第一：即便模型生成失败或偏离，也保证至少有一次正常检索。
         results = [query]
         seen = {query.strip().lower()}
         for line in raw.splitlines():
@@ -77,6 +85,7 @@ class LlmQueryExpander:
 
 
 def build_expander(settings: Settings, chat) -> QueryExpander | None:
+    """按配置构建扩展器；mock、关闭或无 Key 时返回 None。"""
     if (
         settings.is_mock
         or not settings.query_expansion_enabled

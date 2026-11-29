@@ -23,6 +23,7 @@ def is_relevant(row: Retrieved, relevant: list[dict]) -> bool:
         if entry.get("doc_id") != row.doc_id:
             continue
         expected = entry.get("page")
+        # page=0 是通配：不区分页码（如整篇文档题），任意页命中都算相关。
         if expected == 0 or page == expected:
             return True
     return False

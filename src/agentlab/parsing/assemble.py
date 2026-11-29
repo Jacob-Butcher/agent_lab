@@ -1,3 +1,5 @@
+"""解析结果装配：把块序列拼成规范化 Markdown，处理图片去重、OCR 与大小上限。"""
+
 import asyncio
 import logging
 from dataclasses import dataclass
@@ -16,12 +18,16 @@ OCR_BUDGET_SECONDS = 120.0
 
 @dataclass(frozen=True)
 class Asset:
+    """文档内抽取出的一张图片资源。"""
+
     name: str
     data: bytes
 
 
 @dataclass(frozen=True)
 class Assembled:
+    """装配结果：规范化 Markdown 正文与待落盘的图片资源。"""
+
     markdown: str
     assets: list[Asset]
 
@@ -29,6 +35,7 @@ class Assembled:
 async def assemble(
     document: ParsedDocument, ocr: ImageOcr | None, settings: Settings
 ) -> Assembled:
+    """把解析块装配为 Markdown；图片去重并限流，OCR 受总预算约束。"""
     parts: list[str] = []
     assets: list[Asset] = []
     # 图片在全文档内去重：相同图片的 OCR 文字只在首次出现的位置插入。

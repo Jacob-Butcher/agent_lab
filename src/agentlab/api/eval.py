@@ -1,3 +1,5 @@
+"""评测路由：拉取文档、生成候选题、管理评测集、运行评测与读取报告。"""
+
 import importlib.util
 from typing import Annotated, Literal
 
@@ -13,6 +15,8 @@ from agentlab.services import Services
 
 
 class GenerateRequest(BaseModel):
+    """生成候选题请求：题量、题型与可选文档范围。"""
+
     n_pairs: int = Field(default=30, ge=5, le=200)
     types: list[Literal["single_hop", "multi_hop", "distractor"]] = Field(
         default=["single_hop", "multi_hop"], min_length=1
@@ -21,6 +25,8 @@ class GenerateRequest(BaseModel):
 
 
 class RunRequest(BaseModel):
+    """运行评测请求：评测集、检索参数与是否做回答评审。"""
+
     set: str
     top_k: int = Field(default=10, ge=1, le=20)
     threshold: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -28,10 +34,13 @@ class RunRequest(BaseModel):
 
 
 class SetPayload(BaseModel):
+    """保存评测集请求体。"""
+
     questions: list[dict]
 
 
 def create_eval_router() -> APIRouter:
+    """构建评测路由（前缀 /api/eval）。"""
     router = APIRouter(prefix="/api/eval")
     Admin = Annotated[Services, Depends(require_admin_services)]
 

@@ -1,3 +1,5 @@
+"""基础向量检索与结果封装：定义检索协议、RetrievalResult 与单路向量检索。"""
+
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -9,6 +11,8 @@ from agentlab.rag.store import ChunkStore
 
 @dataclass(frozen=True)
 class RetrievalResult:
+    """检索结果的统一封装：切块、引用、拼接上下文与命中的查询模式。"""
+
     chunks: list[Retrieved]
     citations: list[dict]
     context: str
@@ -38,12 +42,16 @@ class RetrievalResult:
 
 
 class QueryRetriever(Protocol):
+    """只读检索协议，图节点与门面依赖它而非具体实现。"""
+
     async def retrieve(
         self, query: str, top_k: int, threshold: float
     ) -> RetrievalResult: ...
 
 
 class IndexableRetriever(QueryRetriever, Protocol):
+    """可重建内存索引的检索协议（如 BM25）。"""
+
     async def rebuild(self) -> None: ...
 
 
@@ -54,6 +62,7 @@ async def retrieve(
     top_k: int,
     threshold: float,
 ) -> RetrievalResult:
+    """纯向量检索入口，按 (doc_id, chunk_index) 去重后封装结果。"""
     vector = await embeddings.aembed_query(query)
     rows = await store.search(vector, k=top_k, threshold=threshold)
 

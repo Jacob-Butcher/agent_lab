@@ -1,3 +1,5 @@
+"""评测数据存储：以 JSON 文件维护源文档、分页、候选、评测集与报告。"""
+
 import json
 import os
 import re
@@ -17,6 +19,7 @@ QUESTION_TYPES = {"factual", "semantic", "negative", "distractor"}
 
 
 class EvalStorageError(ValueError):
+    """评测存储错误：参数或文件不合法。"""
     pass
 
 
@@ -25,6 +28,7 @@ def _root(settings: Settings) -> Path:
 
 
 def ensure_layout(settings: Settings) -> dict[str, Path]:
+    """确保评测目录结构存在并返回各子目录路径。"""
     root = _root(settings)
     dirs = {
         name: root / name
@@ -37,6 +41,7 @@ def ensure_layout(settings: Settings) -> dict[str, Path]:
 
 def _write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    # 先写同目录临时文件再 os.replace 原子替换，避免并发读取到半截 JSON。
     fd, tmp = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp"
     )
@@ -52,12 +57,14 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def safe_name(name: str) -> str:
+    """校验名称仅含安全字符，避免路径穿越。"""
     if not NAME_PATTERN.fullmatch(name):
         raise EvalStorageError("名称只能包含小写字母、数字、点、下划线、短横线，且不超过 64 字符")
     return name
 
 
 def split_pages(body: str) -> list[tuple[int, str]]:
+    """按「第 N 页 / 幻灯片 N」标题切分正文，返回 (页码, 内容) 列表。"""
     matches = list(PAGE_HEADING.finditer(body))
     if not matches:
         text = body.strip()
@@ -69,6 +76,7 @@ def split_pages(body: str) -> list[tuple[int, str]]:
         end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
         content = body[start:end].strip()
         number = int(match.group(1) or match.group(2))
+        # 页码重复会让分页文件互相覆盖，直接报错比静默丢页更安全。
         if number in seen:
             raise EvalStorageError(f"页码重复：{number}")
         seen.add(number)
@@ -80,6 +88,7 @@ def split_pages(body: str) -> list[tuple[int, str]]:
 def write_source_documents(
     settings: Settings, docs: list[dict], replace_all: bool = True
 ) -> list[dict]:
+    """写入评测源文档与分页文件，返回清单。"""
     dirs = ensure_layout(settings)
     prepared: list[tuple[str, str, str, list[tuple[int, str]]]] = []
     for doc in docs:
@@ -107,6 +116,7 @@ def write_source_documents(
 
 
 def list_source_docs(settings: Settings) -> list[dict]:
+    """列出已拉取的源文档及其分页数。"""
     dirs = ensure_layout(settings)
     docs: list[dict] = []
     for source in sorted(dirs["source"].glob("*.md")):
@@ -116,6 +126,7 @@ def list_source_docs(settings: Settings) -> list[dict]:
 
 
 def candidate_from_pair(pair: dict, index: int) -> dict:
+    """把 evalseed 生成的问答对转换为候选题目结构。"""
     source = Path(str(pair.get("source") or "")).name
     match = SOURCE_NAME.match(source)
     if not match:
@@ -152,10 +163,12 @@ def candidate_from_pair(pair: dict, index: int) -> dict:
 
 
 def save_candidates(settings: Settings, job_id: str, candidates: list[dict]) -> None:
+    """按任务 id 保存候选题目。"""
     _write_json(ensure_layout(settings)["candidates"] / f"{safe_name(job_id)}.json", candidates)
 
 
 def load_candidates(settings: Settings, job_id: str) -> list[dict]:
+    """按任务 id 读取候选题目。"""
     path = _root(settings) / "candidates" / f"{safe_name(job_id)}.json"
     if not path.is_file():
         raise EvalStorageError("候选不存在")
@@ -163,6 +176,7 @@ def load_candidates(settings: Settings, job_id: str) -> list[dict]:
 
 
 def validate_questions(questions: list[dict], max_questions: int) -> list[dict]:
+    """校验并规范化评测集题目，拒绝重复 id 与非法字段。"""
     if not isinstance(questions, list) or not questions:
         raise EvalStorageError("评测集至少需要 1 条问题")
     if len(questions) > max_questions:
@@ -211,6 +225,7 @@ def validate_questions(questions: list[dict], max_questions: int) -> list[dict]:
 
 
 def save_set(settings: Settings, name: str, questions: list[dict]) -> dict:
+    """校验后保存命名评测集。"""
     safe_name(name)
     cleaned = validate_questions(questions, settings.eval_max_questions)
     payload = {
@@ -223,6 +238,7 @@ def save_set(settings: Settings, name: str, questions: list[dict]) -> dict:
 
 
 def load_set(settings: Settings, name: str) -> dict:
+    """读取命名评测集。"""
     path = _root(settings) / "sets" / f"{safe_name(name)}.json"
     if not path.is_file():
         raise EvalStorageError("评测集不存在")
@@ -230,6 +246,7 @@ def load_set(settings: Settings, name: str) -> dict:
 
 
 def list_sets(settings: Settings) -> list[dict]:
+    """列出全部评测集及其题量。"""
     dirs = ensure_layout(settings)
     items = []
     for path in sorted(dirs["sets"].glob("*.json")):
@@ -245,6 +262,7 @@ def list_sets(settings: Settings) -> list[dict]:
 
 
 def delete_set(settings: Settings, name: str) -> None:
+    """删除命名评测集。"""
     path = _root(settings) / "sets" / f"{safe_name(name)}.json"
     if not path.is_file():
         raise EvalStorageError("评测集不存在")
@@ -252,10 +270,12 @@ def delete_set(settings: Settings, name: str) -> None:
 
 
 def save_report(settings: Settings, job_id: str, report: dict) -> None:
+    """按任务 id 保存评测报告。"""
     _write_json(ensure_layout(settings)["reports"] / f"{safe_name(job_id)}.json", report)
 
 
 def load_report(settings: Settings, name: str) -> dict:
+    """读取命名报告。"""
     path = _root(settings) / "reports" / f"{safe_name(name)}.json"
     if not path.is_file():
         raise EvalStorageError("报告不存在")
@@ -263,6 +283,7 @@ def load_report(settings: Settings, name: str) -> dict:
 
 
 def list_reports(settings: Settings) -> list[dict]:
+    """列出报告摘要，按创建时间倒序。"""
     dirs = ensure_layout(settings)
     items: list[dict] = []
     for path in dirs["reports"].glob("*.json"):

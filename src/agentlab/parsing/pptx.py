@@ -1,3 +1,5 @@
+"""PPTX 解析：逐张幻灯片抽取文本、表格与图片，并写入幻灯片标记。"""
+
 import io
 import logging
 from pathlib import Path
@@ -17,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 def parse_pptx(filename: str, data: bytes, settings: Settings) -> ParsedDocument:
+    """解析 PPTX；幻灯片数超限或失败时抛 ParseError。"""
     try:
         presentation = Presentation(io.BytesIO(data))
         slides = list(presentation.slides)

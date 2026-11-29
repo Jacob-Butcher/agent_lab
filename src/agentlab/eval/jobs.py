@@ -1,3 +1,5 @@
+"""评测任务管理：同一时刻只允许一个任务运行，维护进度并在退出时取消。"""
+
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
@@ -10,11 +12,13 @@ logger = logging.getLogger(__name__)
 
 
 class EvalBusy(Exception):
-    """Another evaluation job is already running."""
+    """已有评测任务在运行。"""
 
 
 @dataclass
 class EvalJob:
+    """单个评测任务的运行状态与进度快照。"""
+
     id: str
     kind: str
     status: Literal["queued", "running", "done", "error"] = "queued"
@@ -27,6 +31,7 @@ class EvalJob:
     )
 
     def to_dict(self) -> dict[str, Any]:
+        """转为可序列化的字典，供接口返回。"""
         return {
             "id": self.id,
             "kind": self.kind,
@@ -43,6 +48,8 @@ JobRunner = Callable[[EvalJob], Awaitable[dict[str, Any]]]
 
 
 class EvalJobManager:
+    """串行化评测任务：单活动任务、进度查询与优雅取消。"""
+
     def __init__(self, max_jobs: int = 50) -> None:
         self._jobs: dict[str, EvalJob] = {}
         self._busy: str | None = None
@@ -51,16 +58,21 @@ class EvalJobManager:
         self._tasks: set[asyncio.Task] = set()
 
     def get(self, job_id: str) -> EvalJob | None:
+        """按 id 取任务。"""
         return self._jobs.get(job_id)
 
     def busy(self) -> bool:
+        """是否有任务正在运行。"""
         return self._busy is not None
 
     def active_job(self) -> str | None:
+        """当前活动任务的 id，空闲时为 None。"""
         return self._busy
 
     async def start(self, kind: str, runner: JobRunner) -> EvalJob:
+        """启动任务；已有活动任务时抛 EvalBusy。"""
         async with self._lock:
+            # 单任务模型：evalseed/ragas 较重且共享外部配额，宁可串行也不并发。
             if self._busy is not None:
                 raise EvalBusy("已有评测任务在运行")
             job = EvalJob(id=uuid4().hex[:12], kind=kind)
@@ -95,12 +107,14 @@ class EvalJobManager:
                 self._prune()
 
     async def cancel_all(self) -> None:
+        """取消全部在跑任务并清理状态，用于关闭服务。"""
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         async with self._lock:
+            # 取消后再统一复位状态：扫掉仍标记为 queued/running 的残留任务。
             for job in self._jobs.values():
                 if job.status in {"queued", "running"}:
                     job.status = "error"

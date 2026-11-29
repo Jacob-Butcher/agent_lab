@@ -28,6 +28,7 @@ async def wait_for(check, timeout: float = 60.0, interval: float = 2.0) -> None:
 
 
 async def pg_ping(pool: AsyncConnectionPool) -> bool:
+    """对连接池执行一次 SELECT 1 探活。"""
     async with pool.connection() as conn:
         await conn.execute("SELECT 1")
     return True

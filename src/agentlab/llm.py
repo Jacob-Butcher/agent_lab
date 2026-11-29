@@ -1,3 +1,5 @@
+"""模型工厂：按配置构建 chat 模型与 embedding 模型；mock 模式返回确定性替身。"""
+
 import hashlib
 import math
 from collections.abc import AsyncIterator, Iterator
@@ -12,7 +14,7 @@ from agentlab.config import Settings
 
 
 class HashEmbeddings(Embeddings):
-    """Deterministic character-bigram hashing; for plumbing tests only."""
+    """确定性字符哈希向量；仅用于链路测试，不代表真实语义。"""
 
     def __init__(self, dim: int = 1024) -> None:
         if dim <= 0:
@@ -36,7 +38,7 @@ class HashEmbeddings(Embeddings):
 
 
 class MockChatModel(BaseChatModel):
-    """Streaming mock that echoes the last question; for tests and local demo."""
+    """流式模拟模型：回显最后一个问题，用于测试与本地演示。"""
 
     @property
     def _llm_type(self) -> str:
@@ -86,6 +88,7 @@ class MockChatModel(BaseChatModel):
 
 
 def build_chat_model(settings: Settings) -> BaseChatModel:
+    """按配置构建 chat 模型；mock 模式返回回显式模拟模型。"""
     settings.validate_runtime()
     if settings.is_mock:
         return MockChatModel()
@@ -101,6 +104,7 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
 
 
 def build_embeddings(settings: Settings) -> Embeddings:
+    """按配置构建 embedding 模型；mock 模式返回哈希向量。"""
     settings.validate_runtime()
     if settings.is_mock:
         return HashEmbeddings(dim=settings.embedding_dim)

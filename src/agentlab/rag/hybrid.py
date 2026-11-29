@@ -1,3 +1,5 @@
+"""混合检索：向量与 BM25 双路召回，加权 RRF 融合后可选重排。"""
+
 import asyncio
 import logging
 import re
@@ -15,6 +17,7 @@ from agentlab.rag.store import ChunkStore
 
 logger = logging.getLogger(__name__)
 
+# RRF 常数 k=60：抑制高排名差异带来的分数抖动，是常见经验取值。
 RRF_K = 60
 _IDENTIFIER = re.compile(r"[a-z0-9_.#$/\-]+")
 # 停用词不参与 BM25：否则「你是」这类短查询会命中所有含「你/是」的片段。
@@ -28,6 +31,7 @@ STOPWORDS = frozenset(
 
 
 def tokenize(text: str) -> list[str]:
+    """jieba 搜索模式分词 + 标识符提取，并过滤停用词与纯符号。"""
     lowered = text.lower()
     tokens = [t.strip() for t in jieba.lcut_for_search(lowered) if t.strip()]
     tokens += _IDENTIFIER.findall(lowered)
@@ -39,6 +43,8 @@ def tokenize(text: str) -> list[str]:
 
 
 class HybridRetriever:
+    """混合检索器：维护内存 BM25 索引，融合向量与 BM25 结果。"""
+
     def __init__(
         self,
         settings: Settings,
@@ -56,6 +62,7 @@ class HybridRetriever:
         self._lock = asyncio.Lock()
 
     async def rebuild(self) -> None:
+        """从存储拉取全部切块重建内存 BM25 索引，失败时保留旧索引。"""
         async with self._lock:
             try:
                 chunks = await self.store.all_chunks()
@@ -75,6 +82,7 @@ class HybridRetriever:
                     "BM25 index rebuild failed, keeping old index", exc_info=True
                 )
                 return
+            # 构建完成后一次性替换索引引用：读取方要么看到旧索引，要么看到新索引。
             self._index = (chunks, token_sets, bm25)
 
     async def _expand(self, query: str) -> list[str]:
@@ -128,6 +136,7 @@ class HybridRetriever:
     async def retrieve(
         self, query: str, top_k: int, threshold: float
     ) -> RetrievalResult:
+        """执行检索：扩展查询、双路召回、加权 RRF 融合，并按需重排。"""
         expanded = await self._expand(query)
         hybrid = self.settings.hybrid_search_enabled
         if not hybrid and len(expanded) == 1:
@@ -139,6 +148,7 @@ class HybridRetriever:
                 threshold=threshold,
             )
 
+        # 加权 RRF：向量路权重 (1-w)、BM25 路权重 w，每路按 weight/(k+rank) 累加。
         weight = self.settings.rag_bm25_weight
         candidates = max(top_k, self.settings.rag_hybrid_candidates)
         fused: dict[tuple[str, int], dict] = {}

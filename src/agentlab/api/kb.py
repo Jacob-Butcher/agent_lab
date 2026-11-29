@@ -1,3 +1,5 @@
+"""知识库管理路由：文档增删改查与检索预览，统一经管理令牌鉴权。"""
+
 from typing import Annotated
 
 from fastapi import (
@@ -15,20 +17,26 @@ from agentlab.kb import KbError, KBManager
 
 
 def require_admin(request: Request) -> KBManager:
+    """解析并返回鉴权通过的知识库门面。"""
     return require_admin_services(request).kb
 
 
 class SaveBody(BaseModel):
+    """保存正文请求体。"""
+
     body: str = Field(min_length=1)
 
 
 class SearchRequest(BaseModel):
+    """检索预览请求体：query 必填，top_k/threshold 可覆盖默认。"""
+
     query: str = Field(min_length=1, max_length=2000)
     top_k: int | None = None
     threshold: float | None = None
 
 
 def create_kb_router() -> APIRouter:
+    """构建知识库管理路由（前缀 /api/kb）。"""
     router = APIRouter(prefix="/api/kb")
     Admin = Annotated[KBManager, Depends(require_admin)]
 

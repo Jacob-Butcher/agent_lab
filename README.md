@@ -11,6 +11,19 @@
                               └─ Redis（会话记忆）
 ```
 
+## 代码结构
+
+| 路径 | 职责 |
+|---|---|
+| `src/agentlab/api/` | FastAPI 路由：chat SSE、KB 管理、评测、总览统计 |
+| `src/agentlab/graph/` | LangGraph 节点与状态：normalize → retrieve → respond |
+| `src/agentlab/rag/` | 检索链路：embedding、pgvector/BM25、RRF、扩展、重排、入库切块 |
+| `src/agentlab/parsing/` | 多格式解析（pdf/docx/pptx/txt）与 OCR、资源抽取 |
+| `src/agentlab/kb/` | 知识库门面：文件层 / 文档写服务 / 门面 |
+| `src/agentlab/eval/` | 评测集存储、生成、任务、指标、评审与编排 |
+| `src/agentlab/bootstrap.py` / `services.py` | 运行时装配与依赖注入 |
+| `src/agentlab/config.py` | 配置项与校验 |
+
 ## 本地开发（无 Docker、无外部服务）
 
 ```bash

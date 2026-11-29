@@ -1,3 +1,5 @@
+"""切块存储：定义 ChunkStore 协议，并提供内存与 pgvector 两种实现。"""
+
 import math
 from typing import Protocol
 
@@ -6,6 +8,8 @@ from agentlab.rag.corpus import sha256_text
 
 
 class ChunkStore(Protocol):
+    """切块存储协议：迁移、文档摘要、替换/删除、向量检索与健康检查。"""
+
     async def migrate(self) -> None: ...
     async def validate_dim(self, dim: int) -> None: ...
     async def get_doc_hashes(self) -> dict[str, str]: ...
@@ -23,6 +27,7 @@ class ChunkStore(Protocol):
 
 
 def parse_vector_dim(type_name: str) -> int:
+    """从 pg 的 vector(N) 类型名解析维度。"""
     if not type_name.startswith("vector(") or not type_name.endswith(")"):
         raise ValueError(f"not a vector column: {type_name}")
     return int(type_name[len("vector(") : -1])
@@ -40,6 +45,8 @@ def _vector_literal(vector: list[float]) -> str:
 
 
 class InMemoryChunkStore:
+    """内存切块存储，用余弦相似度暴力检索，仅用于本地演示与测试。"""
+
     def __init__(self) -> None:
         self._rows: dict[tuple[str, int], tuple[Chunk, list[float]]] = {}
         self._hashes: dict[str, str] = {}
@@ -115,6 +122,8 @@ class InMemoryChunkStore:
 
 
 class PGChunkStore:
+    """基于 PostgreSQL + pgvector 的切块存储。"""
+
     def __init__(self, pool, dim: int) -> None:
         self.pool = pool
         self.dim = dim
@@ -138,6 +147,7 @@ class PGChunkStore:
                 )
                 """
             )
+            # HNSW 近似最近邻索引配合 vector_cosine_ops，检索走 <=> 余弦距离。
             await conn.execute(
                 """
                 CREATE INDEX IF NOT EXISTS kb_chunks_embedding_idx
@@ -221,6 +231,7 @@ class PGChunkStore:
             for chunk, vector in zip(chunks, embeddings, strict=True)
         ]
         async with self.pool.connection() as conn:
+            # 删除旧切块、写入新切块与更新哈希同处一个事务，避免中途失败留下半更新索引。
             async with conn.transaction():
                 await conn.execute("DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
                 async with conn.cursor() as cur:
@@ -250,6 +261,7 @@ class PGChunkStore:
     async def search(
         self, query_embedding: list[float], k: int, threshold: float
     ) -> list[Retrieved]:
+        # pgvector 的 <=> 返回余弦距离（0~2），用 1 - distance 得到 0~1 相似度。
         literal = _vector_literal(query_embedding)
         async with self.pool.connection() as conn:
             cur = await conn.execute(
@@ -274,6 +286,7 @@ class PGChunkStore:
             )
             for row in rows
         ]
+        # 先取最近的 k 条再按阈值过滤：让阈值只作业务兜底，不改变 HNSW 的取数路径。
         return [r for r in results if r.score >= threshold]
 
     async def health(self) -> bool:

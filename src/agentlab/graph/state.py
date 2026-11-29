@@ -1,7 +1,11 @@
+"""图状态定义：对话在各节点间传递的字段结构。"""
+
 from typing import TypedDict
 
 
 class AgentState(TypedDict, total=False):
+    """对话图状态（字段全部可选），由各节点逐步填充。"""
+
     query: str
     session_id: str
     history: list[dict]

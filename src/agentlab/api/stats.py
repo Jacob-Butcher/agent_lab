@@ -1,3 +1,5 @@
+"""总览统计路由：聚合知识库、评测集与当前检索模式，供管理看板展示。"""
+
 import importlib.util
 from typing import Annotated
 
@@ -88,6 +90,7 @@ def _services_block(services: Services) -> dict:
 
 
 def create_stats_router() -> APIRouter:
+    """构建统计路由（前缀 /api/stats）。"""
     router = APIRouter(prefix="/api/stats")
     Admin = Annotated[Services, Depends(require_admin_services)]
 

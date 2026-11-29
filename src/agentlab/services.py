@@ -22,6 +22,8 @@ from agentlab.rag.store import ChunkStore
 
 @dataclass
 class Services:
+    """聚合运行时依赖（模型、后端、检索器、知识库、图与评测任务）。"""
+
     settings: Settings
     chat: BaseChatModel
     embeddings: Embeddings

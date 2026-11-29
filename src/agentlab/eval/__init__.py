@@ -1,1 +1,1 @@
-"""RAG evaluation dataset generation and scoring."""
+"""RAG 评测包：评测集存储、候选题生成、任务编排、指标、评审与报告。"""

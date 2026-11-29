@@ -1,3 +1,5 @@
+"""DOCX 解析：按正文顺序抽取段落、表格与内嵌图片，标题/列表转 Markdown。"""
+
 import io
 import logging
 from pathlib import Path
@@ -30,6 +32,7 @@ def _iter_blocks(document):
 
 
 def _paragraph_markdown(paragraph: Paragraph) -> str:
+    """按段落样式转为 Markdown：标题加 #，列表项加 -。"""
     text = clean_text(paragraph.text)
     if not text:
         return ""
@@ -61,6 +64,7 @@ def _paragraph_images(paragraph: Paragraph, document) -> list[Block]:
 
 
 def parse_docx(filename: str, data: bytes, settings: Settings) -> ParsedDocument:
+    """解析 DOCX；失败统一抛 ParseError。"""
     try:
         document = Document(io.BytesIO(data))
         blocks: list[Block] = []

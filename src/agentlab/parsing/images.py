@@ -1,3 +1,5 @@
+"""图片预处理与 OCR：规范化尺寸/格式后调用 qwen-vl-ocr 抽取文字。"""
+
 import base64
 import io
 import logging
@@ -12,6 +14,7 @@ from agentlab.parsing.base import sha256_bytes
 
 logger = logging.getLogger(__name__)
 
+# 尺寸/像素/字节上限用于挡住异常大图，避免解码与 OCR 时耗尽内存或超时。
 MIN_DIMENSION = 100
 MAX_DIMENSION = 2048
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -22,6 +25,8 @@ OCR_PROMPT = "请提取图片中的全部文字，保持原有换行与结构，
 
 
 class ImageOcr(Protocol):
+    """图片 OCR 协议：从图片字节提取文字。"""
+
     async def extract(self, image: bytes) -> str: ...
 
 
@@ -37,6 +42,7 @@ def _flatten(image: Image.Image) -> Image.Image:
 
 
 def prepare_image(data: bytes) -> tuple[bytes, str] | None:
+    """规范化图片（EXIF、透明背景、尺寸），返回 (编码字节, 扩展名)；不可用时返回 None。"""
     if not data or len(data) > MAX_IMAGE_BYTES:
         return None
     try:
@@ -63,6 +69,7 @@ def prepare_image(data: bytes) -> tuple[bytes, str] | None:
             buffer = io.BytesIO()
             converted.save(buffer, format=out_format, **kwargs)
             encoded = buffer.getvalue()
+            # PNG 太大时转 JPEG 再兜底，尽量让图片仍可用于 OCR 与存档。
             if len(encoded) > MAX_OUTPUT_BYTES and out_format == "PNG":
                 buffer = io.BytesIO()
                 converted.save(
@@ -79,10 +86,13 @@ def prepare_image(data: bytes) -> tuple[bytes, str] | None:
 
 
 def image_digest(data: bytes) -> str:
+    """计算图片字节哈希，用于文档内去重。"""
     return sha256_bytes(data)
 
 
 class DashScopeImageOcr:
+    """通过 DashScope 的 qwen-vl-ocr 模型做图片文字识别。"""
+
     def __init__(self, settings: Settings) -> None:
         self.llm = ChatOpenAI(
             model=settings.ocr_model,
@@ -95,6 +105,7 @@ class DashScopeImageOcr:
         )
 
     async def extract(self, image: bytes) -> str:
+        """把图片转成 data URL 交给模型；请求失败时返回空串。"""
         mime = "jpeg" if image.startswith(b"\xff\xd8") else "png"
         data_url = f"data:image/{mime};base64," + base64.b64encode(image).decode("ascii")
         message = HumanMessage(
@@ -121,6 +132,8 @@ class DashScopeImageOcr:
 
 
 def build_ocr(settings: Settings) -> ImageOcr | None:
+    """按配置构建 OCR；关闭、mock 或无 Key 时返回 None。"""
+    # OCR 依赖外部多模态模型，属于可选增强：关闭 / mock / 无 Key 时直接跳过。
     if (
         not settings.image_ocr_enabled
         or settings.is_mock
