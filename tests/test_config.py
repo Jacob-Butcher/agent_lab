@@ -58,3 +58,17 @@ def test_settings_env_override(monkeypatch):
 def test_invalid_parsing_limits_rejected():
     with pytest.raises(ValueError, match="MAX_DOC_PAGES"):
         _settings(model_provider="mock", max_doc_pages=0).validate_runtime()
+
+
+def test_eval_defaults():
+    s = _settings()
+    assert s.eval_dir == "data/eval"
+    assert s.eval_max_questions == 500
+    assert s.eval_max_generate_pairs == 100
+
+
+def test_invalid_eval_limits_rejected():
+    with pytest.raises(ValueError, match="EVAL_MAX_QUESTIONS"):
+        _settings(model_provider="mock", eval_max_questions=0).validate_runtime()
+    with pytest.raises(ValueError, match="EVAL_MAX_GENERATE_PAIRS"):
+        _settings(model_provider="mock", eval_max_generate_pairs=0).validate_runtime()

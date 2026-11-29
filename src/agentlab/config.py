@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     max_zip_entries: int = 5000
     demo_dir: str = "demo"
 
+    eval_dir: str = "data/eval"
+    eval_max_questions: int = 500
+    eval_max_generate_pairs: int = 100
+
     max_message_chars: int = 2000
     log_level: str = "INFO"
 
@@ -77,6 +81,10 @@ class Settings(BaseSettings):
             raise ValueError("MAX_DOC_CHARS must be positive")
         if self.max_zip_uncompressed <= 0 or self.max_zip_entries <= 0:
             raise ValueError("MAX_ZIP_UNCOMPRESSED / MAX_ZIP_ENTRIES must be positive")
+        if self.eval_max_questions <= 0:
+            raise ValueError("EVAL_MAX_QUESTIONS must be positive")
+        if not 1 <= self.eval_max_generate_pairs <= 200:
+            raise ValueError("EVAL_MAX_GENERATE_PAIRS must be between 1 and 200")
 
 
 @lru_cache

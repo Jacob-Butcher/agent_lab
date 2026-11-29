@@ -34,6 +34,10 @@ dev = [
     "ruff>=0.6,<1",
     "reportlab>=5.1.2",
 ]
+eval = [
+    "evalseed==0.1.1",
+    "ragas==0.4.4",
+]
 
 [build-system]
 requires = ["hatchling"]
