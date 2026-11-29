@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>运营总览 · Agent Lab</title>
+<style>
+  :root { --bg:#0f1117; --panel:#171a23; --line:#2a2f3d; --text:#e6e9f0; --muted:#98a2b3; --accent:#4f8cff; --danger:#ff5d5d; --ok:#6ee7a0; --ok-bg:#1f3a2d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:16px 24px; border-bottom:1px solid var(--line); flex-wrap:wrap; gap:10px; }
+  h1 { font-size:18px; margin:0; }
+  a { color:var(--accent); text-decoration:none; }
+  .nav { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .nav a { font-size:13px; }
+  main { max-width:1080px; margin:0 auto; padding:24px; display:grid; gap:20px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:14px; margin:0 0 12px; color:var(--muted); font-weight:600; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:7px 14px; cursor:pointer; font-size:13px; }
+  button.secondary { background:#2a2f3d; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .card { background:#0e1118; border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card-title { font-size:12px; color:var(--muted); margin-bottom:10px; }
+  .card-vals { display:grid; gap:6px; }
+  .stat { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+  .stat-label { font-size:12px; color:var(--muted); }
+  .stat-value { font-size:18px; font-family:ui-monospace,Menlo,monospace; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .muted { color:var(--muted); font-size:12px; }
+  .badge { font-size:11px; padding:2px 9px; border-radius:999px; background:#2a2f3d; color:var(--muted); }
+  .badge.ok { background:var(--ok-bg); color:var(--ok); }
+  .badge.off { background:#3a2020; color:var(--danger); }
+  .badge.busy { background:#3a331f; color:#f5c451; }
+  .badge.idle { background:#2a2f3d; color:var(--muted); }
+  .warn { color:var(--danger); font-size:13px; background:#3a2020; border:1px solid var(--danger); border-radius:8px; padding:10px 12px; word-break:break-word; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:12px; }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  .link-list { display:grid; gap:8px; margin-top:12px; }
+  .link-list a { font-size:13px; }
+  .metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-top:10px; }
+  .metric { background:#0e1118; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .metric b { display:block; font-size:17px; margin-top:4px; font-family:ui-monospace,Menlo,monospace; }
+  .btn-link { display:inline-block; background:var(--accent); color:#fff; border-radius:6px; padding:7px 14px; font-size:13px; margin-top:12px; }
+  #toast { position:fixed; top:16px; right:16px; display:grid; gap:8px; z-index:50; }
+  .toast { background:#222838; border:1px solid var(--line); border-radius:8px; padding:10px 14px; font-size:13px; }
+  .toast.error { border-color:var(--danger); }
+  @media (max-width:700px) { main { padding:12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>运营总览</h1>
+  <div class="nav">
+    <a href="/admin/kb">知识库</a>
+    <a href="/admin/eval">评测</a>
+    <a href="/">问答</a>
+    <button class="secondary" id="token-btn">设置 Token</button>
+    <button id="refresh-btn">刷新</button>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="summary" id="summary"></div>
+  </section>
+  <section id="kb">
+    <h2>知识库</h2>
+    <div id="kb-body"></div>
+  </section>
+  <section id="eval">
+    <h2>评测集</h2>
+    <div id="eval-body"></div>
+  </section>
+  <section id="metrics">
+    <h2>最新报告</h2>
+    <div id="metrics-body"></div>
+  </section>
+  <section id="status">
+    <h2>运行状态</h2>
+    <div class="row" id="status-body"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const TOKEN_KEY = "kb_admin_token";
+
+function token() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
+
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function link(href, text) {
+  const a = make("a", null, text);
+  a.href = href;
+  return a;
+}
+
+function badge(label, state, text) {
+  return make("span", "badge " + state, label + " · " + text);
+}
+
+function toast(message, isError) {
+  const el = make("div", "toast" + (isError ? " error" : ""), message);
+  document.getElementById("toast").appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+function fmtTime(iso) {
+  if (!iso) return "—";
+  try { return new Date(iso).toLocaleString(); } catch (_) { return String(iso); }
+}
+
+function fmtMetric(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const num = Number(value);
+  if (Number.isNaN(num)) return "—";
+  return num.toFixed(3);
+}
+
+function num(value) {
+  return (value === null || value === undefined) ? "—" : String(value);
+}
+
+async function api(path, options) {
+  const headers = Object.assign({}, (options && options.headers) || {}, { "X-Admin-Token": token() });
+  const response = await fetch(path, Object.assign({}, options || {}, { headers }));
+  if (response.status === 401) {
+    // 不清除已有令牌，提示用户通过「设置 Token」按钮重新输入。
+    toast("令牌无效或已过期，请点击右上角「设置 Token」重新输入", true);
+    throw new Error("unauthorized");
+  }
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (_) { data = { detail: text }; }
+  if (!response.ok) {
+    const detail = data && data.detail
+      ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail))
+      : "HTTP " + response.status;
+    throw new Error(detail);
+  }
+  return data;
+}
+
+function promptToken(message) {
+  const value = window.prompt(message || "请输入管理令牌 ADMIN_TOKEN", token());
+  if (value === null) return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  sessionStorage.setItem(TOKEN_KEY, trimmed);
+  loadOverview();
+  return true;
+}
+
+function statCard(title, entries) {
+  const card = make("div", "card");
+  card.appendChild(make("div", "card-title", title));
+  const vals = make("div", "card-vals");
+  entries.forEach((entry) => {
+    const row = make("div", "stat");
+    row.appendChild(make("span", "stat-label", entry[0]));
+    row.appendChild(make("b", "stat-value", entry[1]));
+    vals.appendChild(row);
+  });
+  card.appendChild(vals);
+  return card;
+}
+
+function renderSummary(data) {
+  const summary = document.getElementById("summary");
+  summary.textContent = "";
+  const kb = data.kb || {};
+  const ev = data.eval || {};
+  const svc = data.services || {};
+  const latest = ev.latest || null;
+  const answer = latest && latest.summary ? (latest.summary.answer || {}) : {};
+  const faith = answer.faithfulness;
+
+  summary.appendChild(statCard("知识库", [
+    ["文档", num(kb.documents)],
+    ["片段", num(kb.chunks)],
+  ]));
+  summary.appendChild(statCard("评测", [
+    ["评测集", num(ev.set_count)],
+    ["题目", num(ev.question_count)],
+  ]));
+  summary.appendChild(statCard("最新报告", [
+    ["时间", latest ? fmtTime(latest.created_at) : "—"],
+    ["faithfulness", latest ? fmtMetric(faith) : "—"],
+  ]));
+  summary.appendChild(statCard("当前检索模式", [
+    ["模式", svc.retrieval_mode || "—"],
+  ]));
+}
+
+function renderKb(data) {
+  const body = document.getElementById("kb-body");
+  body.textContent = "";
+  const kb = data.kb || {};
+  const recent = kb.recent || [];
+  const bySource = kb.by_source || {};
+
+  const split = make("div", "row");
+  split.appendChild(badge("语料 corpus", "ok", num(bySource.corpus)));
+  split.appendChild(badge("上传 uploads", "idle", num(bySource.uploads)));
+  body.appendChild(split);
+
+  if (!recent.length) {
+    body.appendChild(make("p", "muted", "暂无文档，去知识库上传一些吧"));
+  } else {
+    const table = make("table");
+    const thead = make("thead");
+    const headRow = make("tr");
+    ["doc_id", "标题", "chunks", "来源", "更新"].forEach((h) => {
+      headRow.appendChild(make("th", null, h));
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = make("tbody");
+    recent.forEach((doc) => {
+      const docId = doc.doc_id || "";
+      const docHref = "/admin/kb?doc=" + encodeURIComponent(docId);
+      const tr = make("tr");
+      const idCell = make("td");
+      idCell.appendChild(link(docHref, docId));
+      tr.appendChild(idCell);
+      const titleCell = make("td");
+      titleCell.appendChild(link(docHref, doc.title || docId || "（无标题）"));
+      tr.appendChild(titleCell);
+      tr.appendChild(make("td", null, num(doc.chunks)));
+      tr.appendChild(make("td", null, doc.source || "—"));
+      tr.appendChild(make("td", "muted", fmtTime(doc.updated_at)));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    body.appendChild(table);
+  }
+
+  const enter = link("/admin/kb", "进入知识库");
+  enter.className = "btn-link";
+  body.appendChild(enter);
+}
+
+function renderEval(data) {
+  const body = document.getElementById("eval-body");
+  body.textContent = "";
+  const ev = data.eval || {};
+
+  if (ev.error) {
+    body.appendChild(make("div", "warn", "评测目录读取失败：" + ev.error));
+    return;
+  }
+
+  const counts = make("div", "row");
+  counts.appendChild(badge("评测集", "idle", num(ev.set_count)));
+  counts.appendChild(badge("题目", "idle", num(ev.question_count)));
+  body.appendChild(counts);
+
+  const byType = ev.by_type || {};
+  const dist = make("div", "row");
+  dist.style.marginTop = "10px";
+  dist.appendChild(make("span", "muted", "题型分布:"));
+  ["single_hop", "multi_hop", "distractor", "negative"].forEach((name) => {
+    dist.appendChild(badge(name, "idle", num(byType[name])));
+  });
+  body.appendChild(dist);
+
+  const sets = ev.sets || [];
+  if (!sets.length) {
+    body.appendChild(make("p", "muted", "暂无评测集"));
+    return;
+  }
+  const list = make("div", "link-list");
+  sets.forEach((item) => {
+    const setHref = "/admin/eval?set=" + encodeURIComponent(item.name || "");
+    const row = make("div", "row");
+    row.appendChild(link(setHref, item.name || "（未命名）"));
+    row.appendChild(make("span", "muted", num(item.count) + " 题 · " + fmtTime(item.created_at)));
+    list.appendChild(row);
+  });
+  body.appendChild(list);
+}
+
+function renderMetrics(data) {
+  const body = document.getElementById("metrics-body");
+  body.textContent = "";
+  const ev = data.eval || {};
+
+  if (ev.error) {
+    body.appendChild(make("p", "muted", "评测报告暂不可用"));
+    return;
+  }
+  const latest = ev.latest || null;
+  if (!latest) {
+    body.appendChild(make("p", "muted", "还没有评测报告，先去评测页跑一轮"));
+    return;
+  }
+
+  body.appendChild(make("div", "muted", "报告 " + (latest.name || "") + " · " + fmtTime(latest.created_at)));
+
+  const summary = latest.summary || {};
+  const retrieval = summary.retrieval || {};
+  const answer = summary.answer || {};
+  const grid = make("div", "metric-grid");
+  Object.keys(retrieval).forEach((key) => grid.appendChild(metric(key, retrieval[key])));
+  Object.keys(answer).forEach((key) => grid.appendChild(metric(key, answer[key])));
+  if (!grid.childNodes.length) {
+    grid.appendChild(make("p", "muted", "报告中暂无指标"));
+  }
+  body.appendChild(grid);
+
+  const reports = (ev.reports || []).slice(0, 5);
+  if (reports.length) {
+    const listTitle = make("div", "muted", "历史报告");
+    listTitle.style.marginTop = "14px";
+    body.appendChild(listTitle);
+    const list = make("div", "link-list");
+    reports.forEach((report) => {
+      const reportHref = "/admin/eval?report=" + encodeURIComponent(report.name || "");
+      const row = make("div", "row");
+      row.appendChild(link(reportHref, report.name || "（未命名）"));
+      row.appendChild(make("span", "muted", fmtTime(report.created_at)));
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+  }
+}
+
+function metric(name, value) {
+  const box = make("div", "metric");
+  box.appendChild(make("div", "muted", name));
+  box.appendChild(make("b", null, fmtMetric(value)));
+  return box;
+}
+
+function renderStatus(data) {
+  const body = document.getElementById("status-body");
+  body.textContent = "";
+  const svc = data.services || {};
+  const items = [
+    ["evalseed", svc.evalseed],
+    ["ragas", svc.ragas],
+    ["LLM", svc.llm_ready],
+    ["hybrid", svc.hybrid],
+    ["expand", svc.expansion],
+    ["rerank", svc.rerank],
+  ];
+  items.forEach((item) => {
+    body.appendChild(badge(item[0], item[1] ? "ok" : "off", item[1] ? "可用" : "缺失"));
+  });
+  const busy = Boolean(svc.busy);
+  body.appendChild(badge("任务", busy ? "busy" : "idle", busy ? (svc.active_job || "运行中") : "空闲"));
+}
+
+function render(data) {
+  renderSummary(data);
+  renderKb(data);
+  renderEval(data);
+  renderMetrics(data);
+  renderStatus(data);
+}
+
+async function loadOverview() {
+  try {
+    const data = await api("/api/stats/overview");
+    render(data);
+  } catch (err) {
+    if (err && err.message === "unauthorized") return;
+    toast("加载总览失败：" + (err && err.message ? err.message : "未知错误"), true);
+    const summary = document.getElementById("summary");
+    summary.textContent = "";
+    summary.appendChild(make("div", "warn", "加载总览失败：" + (err && err.message ? err.message : "未知错误")));
+  }
+}
+
+document.getElementById("token-btn").onclick = () => promptToken();
+document.getElementById("refresh-btn").onclick = () => {
+  if (token()) loadOverview(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+};
+
+if (token()) loadOverview(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+</script>
+</body>
+</html>

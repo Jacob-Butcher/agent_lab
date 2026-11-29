@@ -72,6 +72,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         async def eval_admin_page():
             return FileResponse(admin_eval)
 
+    admin_dashboard = admin_dir / "dashboard.html"
+    if admin_dashboard.is_file():
+
+        @app.get("/admin")
+        async def admin_dashboard_page():
+            return FileResponse(admin_dashboard)
+
     if admin_dir.is_dir():
         app.mount(
             "/admin", StaticFiles(directory=str(admin_dir), html=True), name="admin"
