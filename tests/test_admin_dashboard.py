@@ -32,6 +32,9 @@ async def test_dashboard_page_served(tmp_path):
             page = await client.get("/admin")
             assert page.status_code == 200
             assert "运营总览" in page.text
+            slash = await client.get("/admin/")
+            assert slash.status_code == 200
+            assert "运营总览" in slash.text
             assert 'href="/admin/kb"' in page.text
             assert 'href="/admin/eval"' in page.text
             assert "innerHTML" not in page.text
