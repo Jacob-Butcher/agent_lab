@@ -159,6 +159,7 @@ async def test_rebuild_failure_keeps_old_index():
     store = await _store({"a": "ThreadLocal 内存泄漏"})
     retriever = HybridRetriever(_settings(), HashEmbeddings(16), store)
     await retriever.rebuild()
+    before = retriever._index
 
     async def boom():
         raise RuntimeError("store down")
@@ -167,6 +168,7 @@ async def test_rebuild_failure_keeps_old_index():
     store.all_chunks = boom  # type: ignore[method-assign]
     await retriever.rebuild()
     store.all_chunks = original  # type: ignore[method-assign]
+    assert retriever._index is before
     result = await retriever.retrieve("ThreadLocal", top_k=2, threshold=0.0)
     assert any(row.doc_id == "a" for row in result.chunks)
 
