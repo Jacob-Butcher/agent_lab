@@ -102,6 +102,9 @@ def test_code_block_is_isolated_from_prose():
     assert len(code_chunks) == 1
     assert "这是一句正文。" not in code_chunks[0].content
     assert "这是另一句正文。" not in code_chunks[0].content
+    assert any(c.content == "这是一句正文。" for c in chunks)
+    assert any(c.content == "这是另一句正文。" for c in chunks)
+    assert all(not c.content.strip().isdigit() for c in chunks)
 
 
 def test_large_code_block_splits_with_fences():
@@ -128,6 +131,7 @@ def test_table_is_isolated_and_repeats_header():
         assert "|---" in chunk.content.replace(" ", "")
         assert "表格前的说明。" not in chunk.content
         assert "表格后的说明。" not in chunk.content
+    assert all(not chunk.content.strip().isdigit() for chunk in chunks)
 
 
 def test_heading_hierarchy_preserved():
@@ -197,6 +201,14 @@ def test_placeholder_like_text_is_preserved():
     chunks = split_markdown(with_code, "doc", "标题")
     assert any("@@CHUNK_BLOCK_0@@" in chunk.content for chunk in chunks)
     assert sum("print(1)" in chunk.content for chunk in chunks) == 1
+    assert all(not chunk.content.strip().isdigit() for chunk in chunks)
+
+
+def test_document_ending_with_block_has_no_index_junk():
+    text = "# 标题\n\n前言。\n\n```python\nprint(1)\n```"
+    chunks = split_markdown(text, "doc", "标题")
+    assert any(chunk.content == "前言。" for chunk in chunks)
+    assert all(not chunk.content.strip().isdigit() for chunk in chunks)
 
 
 def test_crlf_and_lf_produce_identical_chunks():

@@ -98,8 +98,9 @@ def _collect_blocks(
     误吞。
     """
     blocks: dict[int, tuple[str, str, str]] = {}
-    # 外层捕获组让 str.split 保留完整占位符；内层组才是块编号。
-    placeholder_re = re.compile(rf"(@@{nonce}_(\d+)@@)")
+    # 只保留一个捕获组：str.split 会把每个捕获组都作为独立片段返回，
+    # 多一个编号组就会把块编号混进正文。编号由占位符字符串自身解析。
+    placeholder_re = re.compile(rf"(@@{nonce}_\d+@@)")
 
     def replace(match: re.Match[str], kind: str) -> str:
         raw = match.group(0)
@@ -234,7 +235,7 @@ def _section_atoms(
             continue
         placeholder = placeholder_re.fullmatch(piece)
         if placeholder:
-            index = int(placeholder.group(2))
+            index = int(placeholder.group(1)[:-2].rsplit("_", 1)[1])
             if index in blocks:
                 kind, raw, _lang = blocks[index]
                 atoms.append(_Atom(kind, raw, count_tokens(raw)))
