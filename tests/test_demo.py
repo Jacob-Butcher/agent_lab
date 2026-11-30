@@ -22,6 +22,7 @@ async def test_index_page_is_served():
         assert "参考来源" in response.text
         assert 'id="source-modal"' in response.text
         assert "openSource" in response.text
+        assert "renderMarkdown" in response.text
         assert "innerHTML" not in response.text
     finally:
         await services.close()
