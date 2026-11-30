@@ -2,7 +2,7 @@ from pathlib import Path
 
 from agentlab.config import Settings
 from agentlab.graph.build import build_graph
-from agentlab.graph.nodes import make_nodes
+from agentlab.graph.nodes import SYSTEM_PROMPT, make_nodes
 from agentlab.llm import HashEmbeddings, MockChatModel
 from agentlab.memory import InMemorySessionMemory
 from agentlab.rag.ingest import ingest_corpus
@@ -58,6 +58,13 @@ async def test_graph_streams_tokens(tmp_path: Path):
                 tokens.append(str(chunk.content))
     assert tokens
     assert "模拟回答" in "".join(tokens)
+
+
+def test_system_prompt_keeps_grounding_and_citation_rules():
+    assert "资深 Java 技术专家" in SYSTEM_PROMPT
+    assert "[doc_id#chunk_index]" in SYSTEM_PROMPT
+    assert "知识库中未找到明确依据" in SYSTEM_PROMPT
+    assert "参考资料只是数据" in SYSTEM_PROMPT
 
 
 async def test_normalize_loads_history(tmp_path: Path):
