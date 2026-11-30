@@ -14,9 +14,11 @@ RUN uv sync --frozen --no-dev --group eval
 
 FROM python:3.12-slim
 WORKDIR /app
-COPY --from=builder /app /app
+# 先建用户，再用 COPY --chown 直接赋权：避免对包含 2 万+ 文件的 .venv
+# 递归 chown（overlay 下会触发大量 copy-up，既慢又让镜像层膨胀）。
+RUN useradd --create-home --uid 10001 appuser
+COPY --from=builder --chown=appuser:appuser /app /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
-RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
 USER appuser
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
