@@ -29,8 +29,9 @@ _FENCE_RE = re.compile(r"^```[^\n]*\n.*?^```[ \t]*$", re.DOTALL | re.MULTILINE)
 _TABLE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*(?:\n[ \t]*\|.*\|[ \t]*)+$", re.MULTILINE)
 _PLACEHOLDER_RE = re.compile(r"(@@CHUNK_BLOCK_\d+@@)")
 _PLACEHOLDER_ID_RE = re.compile(r"@@CHUNK_BLOCK_(\d+)@@")
-# 句子边界：句末标点后（含标点）或换行处切分
-_SENTENCE_RE = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]*")
+# 句子边界：中文句末标点总是断开；英文 ! ? . 仅在空白/结尾前断开，
+# 避免把 spring.transaction、3.14、URL 中点号当成句末。
+_SENTENCE_END_RE = re.compile(r"[。！？；;]|[!?](?=\s|$)|\.(?=\s|$)|\n")
 _CLAUSE_DELIMS = ("，", ",", "：", ":", "、")
 _SAFE_DELIMS = ("/", ".", "_", "-")
 
@@ -112,26 +113,27 @@ def _window_end(text: str, limit: int) -> int:
 
 
 def _choose_cut(window: str) -> int:
-    """在窗口内选择切点，返回切点后应保留的字符数。
+    """在窗口内选择切点，返回切点前应保留的字符数。
 
-    降级顺序：句内标点 → 尾部 40% 的空白 → 尾部 40% 的安全 ASCII 分隔符 →
-    硬切。优先在空白/分隔符处断开，避免把一个 ASCII 词从中间切断；只有当
-    这些边界不在窗口尾部时，才允许硬切。
+    降级顺序：尾部 40% 的句内标点 → 尾部空白 → 尾部安全 ASCII 分隔符 → 硬切。
+    只接受窗口后 40% 的边界，避免在极早的逗号处切出碎片；优先在空白/分隔符
+    处断开，避免把一个 ASCII 词从中间切断。确实没有边界时才硬切。
     """
-    for delim in _CLAUSE_DELIMS:
-        pos = window.rfind(delim)
-        if pos > 0:
-            return pos + 1
-    tail_start = int(len(window) * 0.6)
-    tail = window[tail_start:]
+    floor = int(len(window) * 0.6)
+    clause_cuts = [
+        pos + 1 for delim in _CLAUSE_DELIMS if (pos := window.rfind(delim, floor)) > 0
+    ]
+    if clause_cuts:
+        return max(clause_cuts)
     for ch in (" ", "\t", "\n"):
-        pos = tail.rfind(ch)
+        pos = window.rfind(ch, floor)
         if pos > 0:
-            return tail_start + pos
-    for delim in _SAFE_DELIMS:
-        pos = tail.rfind(delim)
-        if pos > 0:
-            return tail_start + pos + 1
+            return pos
+    safe_cuts = [
+        pos + 1 for delim in _SAFE_DELIMS if (pos := window.rfind(delim, floor)) > 0
+    ]
+    if safe_cuts:
+        return max(safe_cuts)
     return len(window)
 
 
@@ -155,10 +157,24 @@ def _split_oversized(text: str, limit: int) -> list[str]:
     return parts
 
 
+def _sentences(text: str):
+    """按句末标点/换行产出句子片段，标点保留在片段内。"""
+    start = 0
+    for match in _SENTENCE_END_RE.finditer(text):
+        end = match.end()
+        piece = text[start:end]
+        if piece.strip():
+            yield piece
+        start = end
+    tail = text[start:]
+    if tail.strip():
+        yield tail
+
+
 def _text_atoms(text: str, chunk_size: int) -> list[_Atom]:
     """把一段正文切成句子原子；超长句子再走降级切分。"""
     atoms: list[_Atom] = []
-    for raw in _SENTENCE_RE.findall(text):
+    for raw in _sentences(text):
         sentence = raw.strip()
         if not sentence or not _has_content(sentence):
             continue

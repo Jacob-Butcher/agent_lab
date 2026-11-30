@@ -140,3 +140,20 @@ def test_heading_hierarchy_preserved():
 def test_chunker_hash_changes_with_params():
     assert chunker_hash("x", 512, 80) != chunker_hash("x", 256, 80)
     assert chunker_hash("x", 512, 80) != chunker_hash("y", 512, 80)
+
+
+def test_english_periods_split_sentences_and_keep_identifiers():
+    sentences = " ".join(f"This is sentence number {index}." for index in range(300))
+    chunks = split_markdown(f"# 标题\n\n{sentences}", "doc", "标题")
+    assert len(chunks) >= 2
+    assert all(chunk.content.endswith(".") for chunk in chunks)
+
+    short = split_markdown("# 标题\n\nspring.transaction 是事务边界。", "doc", "标题")
+    assert "spring.transaction" in short[0].content
+
+
+def test_early_clause_does_not_create_tiny_fragments():
+    text = "# 标题\n\n" + "开始，" + "很长句子" * 400 + "。"
+    chunks = split_markdown(text, "doc", "标题")
+    assert len(chunks) >= 2
+    assert all(count_tokens(chunk.content) > 100 for chunk in chunks[:-1])
