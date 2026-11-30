@@ -370,3 +370,29 @@ async def test_upload_refreshes_retriever_index(tmp_path):
     )
     result = await retriever.retrieve("ThreadLocal", top_k=3, threshold=0.0)
     assert any(row.doc_id == "tl" for row in result.chunks)
+
+
+async def test_search_does_not_expand_neighbor_pages(tmp_path):
+    from agentlab.models import Chunk
+    from agentlab.rag.hybrid import HybridRetriever
+
+    kb, store, _corpus, _uploads = _manager(tmp_path)
+    chunks = [
+        Chunk("d", 0, "D", "幻灯片 1", "页面一"),
+        Chunk("d", 1, "D", "幻灯片 2", "ThreadLocal 内存泄漏"),
+        Chunk("d", 2, "D", "幻灯片 3", "页面三"),
+    ]
+    await store.replace_doc(
+        "d",
+        "h",
+        chunks,
+        [kb.embeddings.embed_query(c.content) for c in chunks],
+    )
+    retriever = HybridRetriever(kb.settings, kb.embeddings, store)
+    kb.retriever = retriever
+    await retriever.rebuild()
+
+    result = await kb.search("ThreadLocal", top_k=1, threshold=0.0)
+
+    assert len(result["results"]) == 1
+    assert "neighbors" not in result["mode"]

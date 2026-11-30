@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     )
     rerank_candidates: int = 20
     rerank_timeout_seconds: float = 10.0
+    # 聊天检索：命中翻页式文档（PPT/PDF）时附带相邻页上下文；仅聊天开启，评测/预览不扩展
+    rag_neighbor_expansion_enabled: bool = True
+    rag_neighbor_max_chunks: int = 6
     # 切块：按近似 token 计量，代码与表格走独立通道
     rag_chunk_size_tokens: int = 512
     rag_chunk_overlap_tokens: int = 80
@@ -124,6 +127,8 @@ class Settings(BaseSettings):
             raise ValueError("RERANK_CANDIDATES must be positive")
         if self.rerank_timeout_seconds <= 0:
             raise ValueError("RERANK_TIMEOUT_SECONDS must be positive")
+        if self.rag_neighbor_max_chunks <= 0:
+            raise ValueError("RAG_NEIGHBOR_MAX_CHUNKS must be positive")
         if self.rag_chunk_size_tokens < 64:
             raise ValueError("RAG_CHUNK_SIZE_TOKENS must be at least 64")
         if not 0 <= self.rag_chunk_overlap_tokens < self.rag_chunk_size_tokens:

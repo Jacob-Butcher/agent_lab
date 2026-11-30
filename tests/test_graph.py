@@ -93,3 +93,38 @@ async def test_make_nodes_uses_injected_retriever(tmp_path):
     )
     state = await nodes.retrieve({"query": "ThreadLocal"})
     assert state["citations"][0]["doc_id"] == "d"
+
+
+async def test_retrieve_node_expands_neighbor_pages():
+    from agentlab.models import Chunk
+    from agentlab.rag.hybrid import HybridRetriever
+
+    settings = Settings(
+        _env_file=None,
+        model_provider="mock",
+        memory_backend="memory",
+        hybrid_search_enabled=False,
+        rag_top_k=1,
+        rag_score_threshold=0.0,
+    )
+    embeddings = HashEmbeddings(16)
+    store = InMemoryChunkStore()
+    chunks = [
+        Chunk("d", 0, "文档", "幻灯片 1", "页面一"),
+        Chunk("d", 1, "文档", "幻灯片 2", "ThreadLocal 内存泄漏"),
+        Chunk("d", 2, "文档", "幻灯片 3", "页面三"),
+    ]
+    await store.replace_doc(
+        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
+    )
+    retriever = HybridRetriever(settings, embeddings, store)
+    await retriever.rebuild()
+    memory = InMemorySessionMemory(max_messages=4)
+    nodes = make_nodes(
+        MockChatModel(), embeddings, store, memory, settings, retriever=retriever
+    )
+
+    state = await nodes.retrieve({"query": "ThreadLocal"})
+
+    headings = {item["heading"] for item in state["citations"]}
+    assert {"幻灯片 1", "幻灯片 2", "幻灯片 3"} <= headings

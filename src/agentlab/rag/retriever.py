@@ -45,8 +45,15 @@ class QueryRetriever(Protocol):
     """只读检索协议，图节点与门面依赖它而非具体实现。"""
 
     async def retrieve(
-        self, query: str, top_k: int, threshold: float
-    ) -> RetrievalResult: ...
+        self,
+        query: str,
+        top_k: int,
+        threshold: float,
+        *,
+        expand_neighbors: bool = False,
+    ) -> RetrievalResult:
+        """仅聊天节点传入 expand_neighbors=True；管理页预览/评测保持默认不扩展。"""
+        ...
 
 
 class IndexableRetriever(QueryRetriever, Protocol):

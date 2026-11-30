@@ -85,6 +85,8 @@ def test_hybrid_defaults():
     assert s.rerank_model == "gte-rerank-v2"
     assert s.rerank_candidates == 20
     assert s.rerank_timeout_seconds == 10
+    assert s.rag_neighbor_expansion_enabled is True
+    assert s.rag_neighbor_max_chunks == 6
 
 
 def test_invalid_hybrid_settings_rejected():
@@ -96,6 +98,8 @@ def test_invalid_hybrid_settings_rejected():
         _settings(model_provider="mock", query_expansion_count=6).validate_runtime()
     with pytest.raises(ValueError, match="RERANK_TIMEOUT_SECONDS"):
         _settings(model_provider="mock", rerank_timeout_seconds=0).validate_runtime()
+    with pytest.raises(ValueError, match="RAG_NEIGHBOR_MAX_CHUNKS"):
+        _settings(model_provider="mock", rag_neighbor_max_chunks=0).validate_runtime()
 
 
 def test_chunk_defaults():

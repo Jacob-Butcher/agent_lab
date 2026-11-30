@@ -213,3 +213,79 @@ async def test_both_routes_outrank_single_route():
     await dense_only.rebuild()
     result = await dense_only.retrieve("ThreadLocal", top_k=2, threshold=0.0)
     assert result.chunks[0].doc_id == "a"
+
+
+async def test_neighbor_expansion_adds_adjacent_pages():
+    from agentlab.models import Retrieved
+
+    chunks = [
+        Chunk("d", 0, "D", "幻灯片 1", "第 1 页内容"),
+        Chunk("d", 1, "D", "幻灯片 2", "第 2 页内容"),
+        Chunk("d", 2, "D", "幻灯片 3", "第 3 页内容"),
+    ]
+    primary = Retrieved("d", 1, "D", "幻灯片 2", "第 2 页内容", 0.9)
+    store = FixedDenseStore([primary])
+    embeddings = HashEmbeddings(16)
+    await store.replace_doc(
+        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
+    )
+    retriever = HybridRetriever(_settings(), embeddings, store)
+    await retriever.rebuild()
+
+    # 默认不扩展：主命中与指标保持不变。
+    plain = await retriever.retrieve("问题", top_k=1, threshold=0.0)
+    assert len(plain.chunks) == 1
+    assert plain.chunks[0].chunk_index == 1
+    assert "neighbors" not in plain.mode
+
+    expanded = await retriever.retrieve(
+        "问题", top_k=1, threshold=0.0, expand_neighbors=True
+    )
+    assert len(expanded.chunks) == 3
+    assert expanded.chunks[0].chunk_index == 1
+    assert [row.chunk_index for row in expanded.chunks] == [1, 0, 2]
+    assert {row.heading for row in expanded.chunks} == {
+        "幻灯片 1",
+        "幻灯片 2",
+        "幻灯片 3",
+    }
+    assert "+neighbors" in expanded.mode
+    assert all(row.score == 0.0 for row in expanded.chunks[1:])
+
+    # 邻居数量上限生效。
+    limited = HybridRetriever(
+        _settings(rag_neighbor_max_chunks=1), embeddings, store
+    )
+    await limited.rebuild()
+    capped = await limited.retrieve(
+        "问题", top_k=1, threshold=0.0, expand_neighbors=True
+    )
+    assert len(capped.chunks) == 2
+
+    # 全局开关关闭时不扩展。
+    disabled = HybridRetriever(
+        _settings(rag_neighbor_expansion_enabled=False), embeddings, store
+    )
+    await disabled.rebuild()
+    off = await disabled.retrieve(
+        "问题", top_k=1, threshold=0.0, expand_neighbors=True
+    )
+    assert len(off.chunks) == 1
+
+    # 没有页码标记的块不触发扩展。
+    no_page_chunks = [Chunk("n", 0, "N", "章节", "无页码内容")]
+    no_page_primary = Retrieved("n", 0, "N", "章节", "无页码内容", 0.9)
+    no_page_store = FixedDenseStore([no_page_primary])
+    await no_page_store.replace_doc(
+        "n",
+        "h2",
+        no_page_chunks,
+        [embeddings.embed_query(c.content) for c in no_page_chunks],
+    )
+    no_page = HybridRetriever(_settings(), embeddings, no_page_store)
+    await no_page.rebuild()
+    result = await no_page.retrieve(
+        "问题", top_k=1, threshold=0.0, expand_neighbors=True
+    )
+    assert len(result.chunks) == 1
+    assert "neighbors" not in result.mode

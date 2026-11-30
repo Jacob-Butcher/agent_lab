@@ -11,6 +11,7 @@ from rank_bm25 import BM25Okapi
 from agentlab.config import Settings
 from agentlab.models import Chunk, Retrieved
 from agentlab.rag.expansion import QueryExpander
+from agentlab.rag.pages import page_from_heading
 from agentlab.rag.rerank import Reranker
 from agentlab.rag.retriever import RetrievalResult, retrieve
 from agentlab.rag.store import ChunkStore
@@ -58,7 +59,9 @@ class HybridRetriever:
         self.store = store
         self.expander = expander
         self.reranker = reranker
-        self._index: tuple[list[Chunk], list[set[str]], BM25Okapi] | None = None
+        self._index: tuple[
+            list[Chunk], list[set[str]], BM25Okapi, dict[tuple[str, int], list[Chunk]]
+        ] | None = None
         self._lock = asyncio.Lock()
 
     async def rebuild(self) -> None:
@@ -69,13 +72,21 @@ class HybridRetriever:
                 if not chunks:
                     self._index = None
                     return
-                def _build() -> tuple[list[list[str]], list[set[str]]]:
+                def _build() -> tuple[
+                    list[list[str]], list[set[str]], dict[tuple[str, int], list[Chunk]]
+                ]:
                     corpus = [
                         tokenize(f"{c.title} {c.heading} {c.content}") for c in chunks
                     ]
-                    return corpus, [set(tokens) for tokens in corpus]
+                    # 按 (doc_id, 页码) 归集带页码的块，供聊天时查找相邻页内容。
+                    pages: dict[tuple[str, int], list[Chunk]] = {}
+                    for chunk in chunks:
+                        page = page_from_heading(chunk.heading)
+                        if page is not None:
+                            pages.setdefault((chunk.doc_id, page), []).append(chunk)
+                    return corpus, [set(tokens) for tokens in corpus], pages
 
-                corpus, token_sets = await asyncio.to_thread(_build)
+                corpus, token_sets, pages = await asyncio.to_thread(_build)
                 bm25 = await asyncio.to_thread(BM25Okapi, corpus)
             except Exception:
                 logger.warning(
@@ -83,7 +94,7 @@ class HybridRetriever:
                 )
                 return
             # 构建完成后一次性替换索引引用：读取方要么看到旧索引，要么看到新索引。
-            self._index = (chunks, token_sets, bm25)
+            self._index = (chunks, token_sets, bm25, pages)
 
     async def _expand(self, query: str) -> list[str]:
         if self.expander is None:
@@ -102,7 +113,7 @@ class HybridRetriever:
     def _bm25_rows(self, query: str, limit: int) -> list[Retrieved]:
         if self._index is None:
             return []
-        chunks, token_sets, bm25 = self._index
+        chunks, token_sets, bm25, _pages = self._index
         tokens = tokenize(query)
         if not tokens:
             return []
@@ -133,20 +144,87 @@ class HybridRetriever:
             for score, _overlap, chunk in ranked[:limit]
         ]
 
+    def _neighbor_rows(
+        self, rows: list[Retrieved], limit: int
+    ) -> list[Retrieved]:
+        """为带页码的命中补充同页其它块与相邻页块，供聊天上下文使用。
+
+        相邻页只是补充上下文，不参与排序与指标，因此统一记 score=0.0 并追加在
+        主命中之后；评测/管理页预览不会调用到这里，避免影响召回指标。
+        """
+        if self._index is None:
+            return []
+        pages = self._index[3]
+        seen = {(row.doc_id, row.chunk_index) for row in rows}
+        candidates: list[tuple[int, int, Chunk]] = []
+        for row in rows:
+            page = page_from_heading(row.heading)
+            if page is None:
+                continue
+            # 先取同页其它块，再取前后相邻页；distance 用于稳定排序。
+            for delta in (0, -1, 1):
+                for chunk in pages.get((row.doc_id, page + delta), []):
+                    key = (chunk.doc_id, chunk.chunk_index)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    candidates.append((abs(delta), chunk.chunk_index, chunk))
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        return [
+            Retrieved(
+                doc_id=chunk.doc_id,
+                chunk_index=chunk.chunk_index,
+                title=chunk.title,
+                heading=chunk.heading,
+                content=chunk.content,
+                score=0.0,
+            )
+            for _distance, _index, chunk in candidates[:limit]
+        ]
+
+    def _with_neighbors(
+        self,
+        result: RetrievalResult,
+        expand_neighbors: bool,
+    ) -> RetrievalResult:
+        """在最终结果（已排序、已截断）之后追加相邻页块；不改变原有命中与顺序。"""
+        if (
+            not expand_neighbors
+            or not self.settings.rag_neighbor_expansion_enabled
+            or not result.chunks
+        ):
+            return result
+        extra = self._neighbor_rows(
+            result.chunks, self.settings.rag_neighbor_max_chunks
+        )
+        if not extra:
+            return result
+        return RetrievalResult.from_chunks(
+            [*result.chunks, *extra],
+            mode=result.mode + "+neighbors",
+            expanded_queries=result.expanded_queries,
+        )
+
     async def retrieve(
-        self, query: str, top_k: int, threshold: float
+        self,
+        query: str,
+        top_k: int,
+        threshold: float,
+        *,
+        expand_neighbors: bool = False,
     ) -> RetrievalResult:
         """执行检索：扩展查询、双路召回、加权 RRF 融合，并按需重排。"""
         expanded = await self._expand(query)
         hybrid = self.settings.hybrid_search_enabled
         if not hybrid and len(expanded) == 1:
-            return await retrieve(
+            result = await retrieve(
                 query,
                 self.embeddings,
                 store=self.store,
                 top_k=top_k,
                 threshold=threshold,
             )
+            return self._with_neighbors(result, expand_neighbors)
 
         # 加权 RRF：向量路权重 (1-w)、BM25 路权重 w，每路按 weight/(k+rank) 累加。
         weight = self.settings.rag_bm25_weight
@@ -208,6 +286,8 @@ class HybridRetriever:
                 mode += "+rerank"
         else:
             rows = rows[:top_k]
-        return RetrievalResult.from_chunks(
-            rows, mode=mode, expanded_queries=expanded
+        # 邻居扩展放在重排与 top_k 截断之后：只补充上下文，绝不改变主命中和指标。
+        return self._with_neighbors(
+            RetrievalResult.from_chunks(rows, mode=mode, expanded_queries=expanded),
+            expand_neighbors,
         )

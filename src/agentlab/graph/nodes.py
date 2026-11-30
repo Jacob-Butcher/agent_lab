@@ -64,10 +64,12 @@ def make_nodes(
 
     async def retrieve_node(state: dict) -> dict:
         if retriever is not None:
+            # 只有聊天节点开启邻居扩展；管理页预览与评测走默认不扩展。
             result = await retriever.retrieve(
                 state["query"],
                 top_k=settings.rag_top_k,
                 threshold=settings.rag_score_threshold,
+                expand_neighbors=True,
             )
         else:
             result = await retrieve(
