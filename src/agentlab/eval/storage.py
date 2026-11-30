@@ -231,10 +231,11 @@ def save_set(settings: Settings, name: str, questions: list[dict]) -> dict:
     path = ensure_layout(settings)["sets"] / f"{name}.json"
     created_at = datetime.now(UTC).isoformat()
     if path.is_file():
-        # 编辑既有集合属于更新而非重建，保留 created_at，避免历史排序跳变。
+        # 编辑既有集合属于更新而非重建，保留原 created_at，避免创建时间被覆盖。
         try:
             existing = json.loads(path.read_text(encoding="utf-8"))
-            created_at = str(existing.get("created_at") or created_at)
+            if isinstance(existing, dict):
+                created_at = str(existing.get("created_at") or created_at)
         except (OSError, ValueError):
             pass
     payload = {

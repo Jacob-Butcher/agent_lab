@@ -241,10 +241,24 @@ async def test_eval_page_served(tmp_path):
         assert page.status_code == 200
         assert "RAG 评测" in page.text
         assert 'id="gen-btn"' in page.text
-        assert 'id="edit-set-select"' in page.text
-        assert 'id="load-set-btn"' in page.text
-        assert 'id="edit-questions"' in page.text
-        assert "loadSetForEdit" in page.text
+        for element_id in (
+            "edit-set",
+            "edit-set-select",
+            "load-set-btn",
+            "add-question-btn",
+            "save-edits-btn",
+            "delete-set-btn",
+            "edit-questions",
+        ):
+            assert f'id="{element_id}"' in page.text
+        for function_name in (
+            "loadSetForEdit",
+            "saveEditedSet",
+            "deleteEditedSet",
+            "collectEditedQuestions",
+            "parseRelevant",
+        ):
+            assert function_name in page.text
         assert "innerHTML" not in page.text
         assert 'href="/admin/eval"' in kb.text
     finally:

@@ -339,6 +339,10 @@ async function saveSet() {
     if (Array.from(editSelect.options).some((option) => option.value === name)) {
       editSelect.value = name;
     }
+    // 若第 4 节正在编辑同一集合，重新加载，避免用旧表格覆盖刚保存的新内容。
+    if (editingSet && editingSet.name === name) {
+      await loadSetForEdit(name);
+    }
   } catch (error) { if (error.message !== "unauthorized") toast(error.message, true); }
 }
 async function refreshSets() {
@@ -446,6 +450,7 @@ function parseRelevant(value) {
   const relevant = [];
   for (const part of value.split(/[,，]/)) {
     const trimmed = part.trim();
+    if (!trimmed) continue;
     const match = /^([a-z0-9][a-z0-9._-]{0,63})#(\d+)$/.exec(trimmed);
     if (!match) throw new Error("相关页格式应为 doc_id#page：" + trimmed);
     relevant.push({ doc_id: match[1], page: Number(match[2]) });
@@ -528,6 +533,8 @@ async function saveEditedSet() {
 async function deleteEditedSet() {
   if (!editingSet) { toast("请先加载评测集", true); return; }
   if (!window.confirm("确定删除评测集 " + editingSet.name + "？")) return;
+  const btn = document.getElementById("delete-set-btn");
+  btn.disabled = true;
   try {
     await api("/api/eval/sets/" + encodeURIComponent(editingSet.name), { method: "DELETE" });
     toast("已删除评测集 " + editingSet.name);
@@ -537,6 +544,8 @@ async function deleteEditedSet() {
     await refreshSets();
   } catch (error) {
     if (error.message !== "unauthorized") toast(error.message, true);
+  } finally {
+    btn.disabled = false;
   }
 }
 function renderMetrics(report) {
@@ -671,7 +680,10 @@ document.getElementById("gen-btn").onclick = generateCandidates;
 document.getElementById("save-set-btn").onclick = saveSet;
 document.getElementById("refresh-sets-btn").onclick = refreshSets;
 document.getElementById("load-set-btn").onclick = () => loadSetForEdit(document.getElementById("edit-set-select").value);
-document.getElementById("add-question-btn").onclick = () => addQuestionRow({id: nextQuestionId(), type: "factual", question: "", reference_answer: "", relevant: [], notes: ""});
+document.getElementById("add-question-btn").onclick = () => {
+  if (!editingSet) { toast("请先加载评测集", true); return; }
+  addQuestionRow({id: nextQuestionId(), type: "factual", question: "", reference_answer: "", relevant: [], notes: ""});
+};
 document.getElementById("save-edits-btn").onclick = saveEditedSet;
 document.getElementById("delete-set-btn").onclick = deleteEditedSet;
 document.getElementById("run-btn").onclick = runEvaluation;

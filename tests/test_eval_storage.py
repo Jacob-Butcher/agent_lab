@@ -108,6 +108,25 @@ def test_save_set_preserves_created_at_on_update(tmp_path):
     assert storage.load_set(settings, "golden")["questions"][0]["question"] == "Q2"
 
 
+def test_save_set_tolerates_malformed_existing_metadata(tmp_path):
+    settings = _settings(tmp_path)
+    path = Path(settings.eval_dir) / "sets" / "golden.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("[]", encoding="utf-8")
+    questions = [
+        {
+            "id": "q001",
+            "question": "Q",
+            "type": "factual",
+            "relevant": [],
+            "reference_answer": "A",
+            "notes": "",
+        }
+    ]
+    saved = storage.save_set(settings, "golden", questions)
+    assert saved["questions"][0]["question"] == "Q"
+
+
 def test_candidates_and_reports_roundtrip(tmp_path):
     settings = _settings(tmp_path)
     storage.save_candidates(settings, "job1", [{"id": "c001"}])
