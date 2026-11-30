@@ -215,6 +215,69 @@ async def test_both_routes_outrank_single_route():
     assert result.chunks[0].doc_id == "a"
 
 
+async def test_adjacent_primary_pages_are_not_duplicated_as_neighbors():
+    from agentlab.models import Retrieved
+
+    chunks = [
+        Chunk("d", index, "D", f"幻灯片 {index + 1}", f"第 {index + 1} 页内容")
+        for index in range(5)
+    ]
+    primaries = [chunks[1], chunks[2], chunks[3]]
+    store = FixedDenseStore(
+        [
+            Retrieved(
+                row.doc_id,
+                row.chunk_index,
+                row.title,
+                row.heading,
+                row.content,
+                0.9,
+            )
+            for row in primaries
+        ]
+    )
+    embeddings = HashEmbeddings(16)
+    await store.replace_doc(
+        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
+    )
+    retriever = HybridRetriever(_settings(), embeddings, store)
+    await retriever.rebuild()
+    result = await retriever.retrieve(
+        "问题", top_k=3, threshold=0.0, expand_neighbors=True
+    )
+    assert len(result.chunks) == 3
+    related = [item for item in result.citations if item.get("related")]
+    assert {item["heading"] for item in related} == {"幻灯片 1", "幻灯片 5"}
+    for page in (2, 3, 4):
+        assert result.context.count(f"第 {page} 页内容") == 1
+
+
+async def test_neighbor_page_chunks_are_merged_without_overlap():
+    from agentlab.models import Retrieved
+
+    marker = "这是切块重叠产生的重复文本" * 3
+    chunks = [
+        Chunk("d", 0, "D", "幻灯片 1", "第一页前文。" + marker),
+        Chunk("d", 1, "D", "幻灯片 1", marker + "第一页后文。"),
+        Chunk("d", 2, "D", "幻灯片 2", "主命中内容"),
+    ]
+    primary = Retrieved("d", 2, "D", "幻灯片 2", "主命中内容", 0.9)
+    store = FixedDenseStore([primary])
+    embeddings = HashEmbeddings(16)
+    await store.replace_doc(
+        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
+    )
+    retriever = HybridRetriever(_settings(), embeddings, store)
+    await retriever.rebuild()
+    result = await retriever.retrieve(
+        "问题", top_k=1, threshold=0.0, expand_neighbors=True
+    )
+    assert len(result.chunks) == 1
+    related = [item for item in result.citations if item.get("related")]
+    assert len(related) == 1
+    assert related[0]["content"].count(marker) == 1
+
+
 async def test_neighbor_expansion_adds_adjacent_pages():
     from agentlab.models import Retrieved
 
@@ -241,18 +304,18 @@ async def test_neighbor_expansion_adds_adjacent_pages():
     expanded = await retriever.retrieve(
         "问题", top_k=1, threshold=0.0, expand_neighbors=True
     )
-    assert len(expanded.chunks) == 3
+    # 检索单元仍是 top_k；邻页只扩充 context/引用。
+    assert len(expanded.chunks) == 1
     assert expanded.chunks[0].chunk_index == 1
-    assert [row.chunk_index for row in expanded.chunks] == [1, 0, 2]
-    assert {row.heading for row in expanded.chunks} == {
-        "幻灯片 1",
-        "幻灯片 2",
-        "幻灯片 3",
-    }
+    assert "幻灯片 1" in expanded.context
+    assert "幻灯片 3" in expanded.context
+    assert len(expanded.citations) == 3
+    related = [item for item in expanded.citations if item.get("related")]
+    assert len(related) == 2
+    assert {item["heading"] for item in related} == {"幻灯片 1", "幻灯片 3"}
     assert "+neighbors" in expanded.mode
-    assert all(row.score == 0.0 for row in expanded.chunks[1:])
 
-    # 邻居数量上限生效。
+    # 页块数量上限生效（主命中 + 1 个邻页引用）。
     limited = HybridRetriever(
         _settings(rag_neighbor_max_chunks=1), embeddings, store
     )
@@ -260,7 +323,20 @@ async def test_neighbor_expansion_adds_adjacent_pages():
     capped = await limited.retrieve(
         "问题", top_k=1, threshold=0.0, expand_neighbors=True
     )
-    assert len(capped.chunks) == 2
+    assert len(capped.chunks) == 1
+    assert len(capped.citations) == 2
+
+    # token 预算为 0 时整页跳过。
+    tiny = HybridRetriever(
+        _settings(rag_neighbor_max_tokens=1), embeddings, store
+    )
+    await tiny.rebuild()
+    no_budget = await tiny.retrieve(
+        "问题", top_k=1, threshold=0.0, expand_neighbors=True
+    )
+    assert len(no_budget.chunks) == 1
+    assert len(no_budget.citations) == 1
+    assert "neighbors" not in no_budget.mode
 
     # 全局开关关闭时不扩展。
     disabled = HybridRetriever(
@@ -271,6 +347,7 @@ async def test_neighbor_expansion_adds_adjacent_pages():
         "问题", top_k=1, threshold=0.0, expand_neighbors=True
     )
     assert len(off.chunks) == 1
+    assert len(off.citations) == 1
 
     # 没有页码标记的块不触发扩展。
     no_page_chunks = [Chunk("n", 0, "N", "章节", "无页码内容")]

@@ -192,7 +192,8 @@
         const heading = c.heading && c.heading !== c.title ? ` / ${c.heading}` : "";
         title.textContent = `${c.title || c.doc_id}${heading}`;
         const meta = document.createElement("span");
-        meta.textContent = `${c.doc_id}#${c.chunk_index} — ${c.snippet || ""}`;
+        const prefix = c.related ? "相邻页补充 · " : "";
+        meta.textContent = `${prefix}${c.doc_id}#${c.chunk_index} — ${c.snippet || ""}`;
         item.append(title, meta);
         item.onclick = () => openSource(c);
         list.appendChild(item);

@@ -87,6 +87,7 @@ def test_hybrid_defaults():
     assert s.rerank_timeout_seconds == 10
     assert s.rag_neighbor_expansion_enabled is True
     assert s.rag_neighbor_max_chunks == 6
+    assert s.rag_neighbor_max_tokens == 1200
 
 
 def test_invalid_hybrid_settings_rejected():
@@ -100,6 +101,8 @@ def test_invalid_hybrid_settings_rejected():
         _settings(model_provider="mock", rerank_timeout_seconds=0).validate_runtime()
     with pytest.raises(ValueError, match="RAG_NEIGHBOR_MAX_CHUNKS"):
         _settings(model_provider="mock", rag_neighbor_max_chunks=0).validate_runtime()
+    with pytest.raises(ValueError, match="RAG_NEIGHBOR_MAX_TOKENS"):
+        _settings(model_provider="mock", rag_neighbor_max_tokens=0).validate_runtime()
 
 
 def test_chunk_defaults():

@@ -14,6 +14,7 @@ from agentlab.rag.expansion import QueryExpander
 from agentlab.rag.pages import page_from_heading
 from agentlab.rag.rerank import Reranker
 from agentlab.rag.retriever import RetrievalResult, retrieve
+from agentlab.rag.splitter import count_tokens
 from agentlab.rag.store import ChunkStore
 
 logger = logging.getLogger(__name__)
@@ -144,65 +145,131 @@ class HybridRetriever:
             for score, _overlap, chunk in ranked[:limit]
         ]
 
-    def _neighbor_rows(
-        self, rows: list[Retrieved], limit: int
-    ) -> list[Retrieved]:
-        """为带页码的命中补充同页其它块与相邻页块，供聊天上下文使用。
+    @staticmethod
+    def _suffix_prefix_overlap(left: str, right: str) -> int:
+        """求两段文本的最长「后缀=前缀」重叠长度（限制在 400 字符内）。
 
-        相邻页只是补充上下文，不参与排序与指标，因此统一记 score=0.0 并追加在
-        主命中之后；评测/管理页预览不会调用到这里，避免影响召回指标。
+        切块器本身有 80 token 重叠；同页块合并时去掉重复尾部，避免把同一句
+        在 context 里喂给模型两遍。至少 20 字符才视为重叠，防止误删标点。
+        """
+        limit = min(len(left), len(right), 400)
+        for size in range(limit, 19, -1):
+            if left.endswith(right[:size]):
+                return size
+        return 0
+
+    def _merge_page_chunks(self, chunks: list[Chunk]) -> str:
+        """把同一页的多个块按序合并，并去掉切块重叠产生的重复文本。"""
+        merged = ""
+        for chunk in sorted(chunks, key=lambda item: item.chunk_index):
+            text = chunk.content.strip()
+            if not text or text in merged:
+                continue
+            if merged:
+                overlap = self._suffix_prefix_overlap(merged, text)
+                if overlap:
+                    text = text[overlap:].lstrip()
+                if not text:
+                    continue
+                merged = f"{merged}\n{text}"
+            else:
+                merged = text
+        return merged
+
+    def _neighbor_blocks(self, rows: list[Retrieved]) -> list[Retrieved]:
+        """为带页码的命中补充前/后各一页，按页合并后受 token 预算约束。
+
+        邻页只用于组装聊天 context：不进入 ``chunks``/检索指标，不重复主命中
+        所在页，按页合并去重并受 ``RAG_NEIGHBOR_MAX_TOKENS`` 截断。
         """
         if self._index is None:
             return []
         pages = self._index[3]
-        seen = {(row.doc_id, row.chunk_index) for row in rows}
-        candidates: list[tuple[int, int, Chunk]] = []
+        primary_pages = set()
         for row in rows:
+            page = page_from_heading(row.heading)
+            if page is not None:
+                primary_pages.add((row.doc_id, page))
+
+        # 候选页 -> (最近距离, 首个来源主命中的顺序)，用于稳定排序。
+        candidates: dict[tuple[str, int], tuple[int, int]] = {}
+        for order, row in enumerate(rows):
             page = page_from_heading(row.heading)
             if page is None:
                 continue
-            # 先取同页其它块，再取前后相邻页；distance 用于稳定排序。
-            for delta in (0, -1, 1):
-                for chunk in pages.get((row.doc_id, page + delta), []):
-                    key = (chunk.doc_id, chunk.chunk_index)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    candidates.append((abs(delta), chunk.chunk_index, chunk))
-        candidates.sort(key=lambda item: (item[0], item[1]))
-        return [
-            Retrieved(
-                doc_id=chunk.doc_id,
-                chunk_index=chunk.chunk_index,
-                title=chunk.title,
-                heading=chunk.heading,
-                content=chunk.content,
-                score=0.0,
+            for delta in (-1, 1):
+                key = (row.doc_id, page + delta)
+                if key in primary_pages or key not in pages:
+                    continue
+                previous = candidates.get(key)
+                if previous is None or abs(delta) < previous[0]:
+                    candidates[key] = (abs(delta), order)
+        ordered = sorted(
+            candidates.items(),
+            key=lambda item: (item[1][0], item[1][1], item[0][0], item[0][1]),
+        )
+
+        blocks: list[Retrieved] = []
+        used_tokens = 0
+        for (doc_id, _page), _rank in ordered:
+            if len(blocks) >= self.settings.rag_neighbor_max_chunks:
+                break
+            page_chunks = pages[(doc_id, _page)]
+            merged = self._merge_page_chunks(page_chunks)
+            if not merged:
+                continue
+            tokens = count_tokens(merged)
+            # 超预算的页整页跳过，避免截出半页；后续更小的页仍可补充。
+            if used_tokens + tokens > self.settings.rag_neighbor_max_tokens:
+                continue
+            first = min(page_chunks, key=lambda item: item.chunk_index)
+            blocks.append(
+                Retrieved(
+                    doc_id=doc_id,
+                    chunk_index=first.chunk_index,
+                    title=first.title,
+                    heading=first.heading,
+                    content=merged,
+                    score=0.0,
+                )
             )
-            for _distance, _index, chunk in candidates[:limit]
-        ]
+            used_tokens += tokens
+        return blocks
 
     def _with_neighbors(
         self,
         result: RetrievalResult,
         expand_neighbors: bool,
     ) -> RetrievalResult:
-        """在最终结果（已排序、已截断）之后追加相邻页块；不改变原有命中与顺序。"""
+        """主命中与顺序保持不变；邻页只扩充 context 与引用，不扩充 chunks。
+
+        这样检索单元仍是 top_k 条，评测/管理页看到的返回条数不变；邻页内容
+        经过按页合并、去重与 token 预算后再送入 LLM。
+        """
         if (
             not expand_neighbors
             or not self.settings.rag_neighbor_expansion_enabled
             or not result.chunks
         ):
             return result
-        extra = self._neighbor_rows(
-            result.chunks, self.settings.rag_neighbor_max_chunks
-        )
-        if not extra:
+        blocks = self._neighbor_blocks(result.chunks)
+        if not blocks:
             return result
-        return RetrievalResult.from_chunks(
-            [*result.chunks, *extra],
-            mode=result.mode + "+neighbors",
+        context = "\n\n".join(
+            f"[{row.doc_id}#{row.chunk_index}] {row.title} / {row.heading}\n{row.content}"
+            for row in [*result.chunks, *blocks]
+        )
+        citations = list(result.citations)
+        for block in blocks:
+            citation = block.to_citation()
+            citation["related"] = True
+            citations.append(citation)
+        return RetrievalResult(
+            chunks=list(result.chunks),
+            citations=citations,
+            context=context,
             expanded_queries=result.expanded_queries,
+            mode=result.mode + "+neighbors",
         )
 
     async def retrieve(
