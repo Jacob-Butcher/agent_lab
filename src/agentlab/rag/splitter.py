@@ -159,14 +159,33 @@ def _find_prose_line(
     return None
 
 
+def _has_list_line(lines: list[str]) -> bool:
+    """判断文本行中是否包含列表项，列表页不应被跨页搬运打乱。"""
+    return any(_LIST_LINE_RE.match(line.strip()) for line in lines if line.strip())
+
+
+def _starts_with_heading(content: str) -> bool:
+    """内容的第一条有效行是否为 Markdown 标题。"""
+    for line in content.split("\n"):
+        stripped = line.strip()
+        if stripped:
+            return bool(re.match(r"^#{1,6}\s+", stripped))
+    return False
+
+
 def _split_trailing_incomplete(
-    content: str, placeholder_re: re.Pattern[str], chunk_size: int
+    content: str,
+    placeholder_re: re.Pattern[str],
+    chunk_size: int,
+    *,
+    allow_initiate: bool,
+    has_pending: bool,
 ) -> tuple[str, str]:
     """把页尾不完整的句子从 content 中切出，供搬运到下一页。
 
-    优先在最后一个句末标点处切；若整页没有任何句末标点，则把标题/块之后的
-    整段正文作为待续内容，保证 3 页以上或空页时续句链不中断。包含代码/表格
-    占位符或残缺部分超过一个块大小时不搬，避免破坏块结构与页码归属。
+    只要能在句末标点处切开就搬（列表/标题/代码块不搬）；整页没有任何句末
+    标点时，仅在「已有待续句」或「下一页没有标题、允许新起续句」时搬运，
+    避免把无句号的独立幻灯片/列表整页挪走。
     """
     if not content.strip() or _ends_with_terminal(content):
         return content, ""
@@ -179,16 +198,23 @@ def _split_trailing_incomplete(
             return content, ""
         if placeholder_re.search(carry) or re.search(r"(?m)^#{1,6}\s+", carry):
             return content, ""
+        if _has_list_line(carry.split("\n")):
+            return content, ""
         return content[:last_end], carry
 
-    # 整页没有句末标点：把标题/块之后的正文整体留到下一页继续。
+    # 整页没有句末标点：仅在续句链中或下一页不像独立幻灯片时，整体留到下一页。
+    if not has_pending and not allow_initiate:
+        return content, ""
     if placeholder_re.search(content):
         return content, ""
     lines = content.split("\n")
     prose_index = _find_prose_line(lines, placeholder_re)
     if prose_index is None:
         return content, ""
-    carry = "\n".join(lines[prose_index:]).strip()
+    prose = lines[prose_index:]
+    if _has_list_line(prose):
+        return content, ""
+    carry = "\n".join(prose).strip()
     if not carry or count_tokens(carry) > chunk_size:
         return content, ""
     if re.search(r"(?m)^#{1,6}\s+", carry):
@@ -230,24 +256,32 @@ def _carry_page_breaks(
         header = parts[index]
         content = parts[index + 1]
         is_last = index + 2 >= len(parts)
-        if carry:
-            if _find_prose_line(content.split("\n"), placeholder_re) is not None:
-                content = _inject_carry(content, carry, placeholder_re)
-                carry = ""
-            elif is_last:
-                # 文档最后一页只有块/空页：至少把待续内容保留下来，避免丢失。
-                content = content.rstrip() + "\n" + carry.strip() + "\n"
-                carry = ""
-            # 非最后一页且本页没有正文：继续把 carry 传给下一页。
-        if (
-            not is_last
-            and _find_prose_line(content.split("\n"), placeholder_re) is not None
-        ):
+        content_lines = content.split("\n")
+        prose_index = _find_prose_line(content_lines, placeholder_re)
+        page_has_prose = prose_index is not None
+        page_has_list = page_has_prose and _has_list_line(content_lines[prose_index:])
+        carried = False
+        # 列表页保持原样，待续句跳过它传给下一页，避免打乱列表、丢掉页码。
+        if carry and page_has_prose and not page_has_list:
+            content = _inject_carry(content, carry, placeholder_re)
+            carried = True
+            carry = ""
+        next_content = parts[index + 3] if index + 3 < len(parts) else ""
+        allow_initiate = not _starts_with_heading(next_content)
+        if not is_last and page_has_prose and not (carry and page_has_list):
             content, new_carry = _split_trailing_incomplete(
-                content, placeholder_re, chunk_size
+                content,
+                placeholder_re,
+                chunk_size,
+                allow_initiate=allow_initiate,
+                has_pending=carried,
             )
-            # 本页没有正文时不改动 carry，保证空页/纯块页不打断续句链。
-            carry = new_carry if new_carry else carry
+            # 本页没有正文时不改动 carry，保证空页/纯块页/列表页不打断续句链。
+            carry = new_carry if carried else (new_carry if new_carry else carry)
+        if is_last and carry:
+            # 文档最后一页没有可接的正文：至少保留待续内容，避免文本丢失。
+            content = content.rstrip() + "\n" + carry.strip() + "\n"
+            carry = ""
         # 页标记必须独占一行，否则 MarkdownHeaderTextSplitter 不会识别。
         result.append("\n" + header + "\n" + content.lstrip("\n"))
     return "".join(result)

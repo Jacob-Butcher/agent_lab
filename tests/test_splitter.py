@@ -223,6 +223,51 @@ def test_cross_page_sentence_skips_empty_page():
     assert "第 3 页" in matching[0].heading
 
 
+def test_self_contained_bullet_slides_are_not_moved():
+    text = (
+        "# 文档\n\n"
+        "## 幻灯片 1\n\n### 目录\n\n- 第一章 基础\n- 第二章 进阶\n\n"
+        "## 幻灯片 2\n\n### 结语\n\n本节到此结束。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    page1 = [chunk for chunk in chunks if "幻灯片 1" in chunk.heading]
+    page2 = [chunk for chunk in chunks if "幻灯片 2" in chunk.heading]
+    assert page1 and page2
+    assert "第一章 基础" in page1[0].content
+    assert "第二章 进阶" in page1[0].content
+    assert "本节到此结束。" not in page1[0].content
+    assert "第一章 基础" not in page2[0].content
+
+
+def test_self_contained_phrase_slide_is_not_moved():
+    text = (
+        "# 文档\n\n"
+        "## 幻灯片 1\n\n### 概述\n\n这是一个没有句号的短语\n\n"
+        "## 幻灯片 2\n\n### 详情\n\n第二页内容。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    assert any(
+        "这是一个没有句号的短语" in chunk.content and "幻灯片 1" in chunk.heading
+        for chunk in chunks
+    )
+    assert not any(
+        "这是一个没有句号的短语" in chunk.content and "幻灯片 2" in chunk.heading
+        for chunk in chunks
+    )
+
+
+def test_trailing_list_is_not_moved_across_pages():
+    text = (
+        "# 文档\n\n"
+        "## 第 1 页\n\n这段话完整。\n\n- 项目一\n- 项目二\n\n"
+        "## 第 2 页\n\n第二页内容。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    page1 = [chunk for chunk in chunks if "第 1 页" in chunk.heading]
+    assert page1
+    assert "项目一" in page1[0].content and "项目二" in page1[0].content
+
+
 def test_closing_quote_stays_with_sentence():
     chunks = split_markdown(
         "# 标题\n\n他说：“完成。”然后下一句。", "doc", "标题"
