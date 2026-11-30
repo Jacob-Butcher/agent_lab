@@ -145,6 +145,36 @@ async def test_invalid_doc_id_rejected(tmp_path):
     assert exc.value.status == 400
 
 
+async def test_upload_chinese_filename_derives_readable_doc_id(tmp_path):
+    kb, *_rest, uploads = _manager(tmp_path)
+
+    result = await kb.upload(
+        "星选售后 FAQ.md", "# 星选售后\n\n退款 3 到 7 个工作日到账。\n".encode()
+    )
+
+    assert result["doc_id"] == "星选售后-faq"
+    assert (uploads / "星选售后-faq.md").exists()
+
+
+async def test_upload_normalizes_frontmatter_doc_id(tmp_path):
+    kb, *_ = _manager(tmp_path)
+    doc = "---\ndoc_id: Java 并发\ntitle: Java 并发\n---\n# Java 并发\n\n线程池。\n"
+
+    result = await kb.upload("whatever.md", doc.encode("utf-8"))
+
+    assert result["doc_id"] == "java-并发"
+    assert result["title"] == "Java 并发"
+
+
+async def test_upload_symbol_only_filename_falls_back_to_hash(tmp_path):
+    kb, *_ = _manager(tmp_path)
+
+    result = await kb.upload("###.md", "# 标题\n\n正文内容。\n".encode())
+
+    assert result["doc_id"].startswith("md-")
+    assert len(result["doc_id"]) == 13
+
+
 async def test_oversized_upload_rejected(tmp_path):
     kb, *_ = _manager(tmp_path)
 
