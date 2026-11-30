@@ -119,7 +119,7 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 - 索引生命周期：启动 ingest 后构建内存 BM25，上传/编辑/删除后自动重建；当前按单 worker 假设（多 worker / 大规模后续再做磁盘缓存或 ParadeDB）；重启后自动重建，无需手动操作。
 - `HYBRID_SEARCH_ENABLED=false` 时纯向量；`QUERY_EXPANSION_ENABLED=false` 跳过扩展；`RERANK_ENABLED=false` 跳过重排。
 - 管理页检索预览会返回 `mode`（如 `hybrid+expand+rerank`）和 `expanded_queries`，可用于观察各阶段效果；`RAG_BM25_WEIGHT` 默认 `0.4`，调大更偏向精确术语。
-- PPT/PDF 等带页码的文档，聊天回答会在排序后附带命中页前后各一页：按页合并、去除切块重叠，并受 token 预算截断；**主检索单元仍是 top_k 条**，邻页只进入回答上下文，引用中标记为「相邻页补充」。评测与管理页检索预览不扩展，避免影响指标。PPT 标题会进入引用 heading（如「幻灯片 3 / GC 调优」）。
+- PPT/PDF 等带页码的文档，聊天回答会在排序后附带命中页前后各一页：先过滤目录/封面等噪声页和与 query 无词项重叠的页，再按页合并、去除切块重叠，并受 token 预算截断；**主检索单元仍是 top_k 条**，邻页只进入回答上下文，引用中标记为「相邻页补充」。评测与管理页检索预览默认不扩展；评测页提供「邻页上下文」开关可做 A/B。PPT 标题会进入引用 heading（如「幻灯片 3 / GC 调优」）。
 - 依赖变更（jieba/rank_bm25/httpx）：已部署实例需 `docker compose up -d --build`，单独 `up -d` 不会安装新依赖。
 - jieba 首次分词会加载词典，启动略慢属正常。
 
@@ -132,6 +132,7 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
    会产生 API 费用；建议先用 20–30 条题、关闭回答评审跑一轮检索指标
 5. 评测报告保存在 `data/eval/reports/`，可在页面下载
 - 保存后的评测集可在同一页面加载、编辑题目/答案/相关页、增删题目或删除集合；覆盖保存保留创建时间。
+- 运行评测时可勾选「邻页上下文（A/B）」，对比开启/关闭邻页扩展时的回答质量指标；报告 `config.expand_neighbors` 记录本次设置。
 
 本地开发需显式安装可选依赖组：`uv sync --group eval`。已部署实例需重新构建镜像
 （`docker compose up -d --build`）才会安装评测依赖，单独 `docker compose up -d` 不会生效；
@@ -181,7 +182,8 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `QUERY_EXPANSION_ENABLED` / `QUERY_EXPANSION_COUNT` | LLM 查询扩展开关 / 额外变体数（0–5），默认 `true` / `2`；mock 自动关 |
 | `RERANK_ENABLED` / `RERANK_MODEL` | 重排开关 / 模型，默认 `true` / `gte-rerank-v2`；mock 或无 Key 自动关 |
 | `RERANK_BASE_URL` / `RERANK_CANDIDATES` / `RERANK_TIMEOUT_SECONDS` | 重排接口地址（中国区默认）/ 送入重排候选数 / 超时秒数 |
-| `RAG_NEIGHBOR_EXPANSION_ENABLED` / `RAG_NEIGHBOR_MAX_CHUNKS` / `RAG_NEIGHBOR_MAX_TOKENS` | 聊天检索邻页扩展开关 / 最多附带页块数 / 邻页 token 预算，默认 `true` / `6` / `1200` |
+| `RAG_NEIGHBOR_EXPANSION_ENABLED` / `RAG_NEIGHBOR_MAX_CHUNKS` / `RAG_NEIGHBOR_MAX_TOKENS` | 聊天检索邻页扩展开关 / 最多附带页块数 / 邻页 token 预算，默认 `true` / `2` / `800` |
+| `RAG_NEIGHBOR_MIN_OVERLAP` / `RAG_NEIGHBOR_SKIP_NOISE` | 邻页与 query 的最小词项重叠比例（默认 `0.2`）/ 跳过目录、封面、致谢等噪声页（默认 `true`） |
 
 ## 验收清单（服务器）
 

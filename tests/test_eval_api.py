@@ -191,12 +191,19 @@ title: 政策
             run = await client.post(
                 "/api/eval/run",
                 headers=HEADERS,
-                json={"set": "golden", "top_k": 5, "threshold": 0.0, "judge": False},
+                json={
+                    "set": "golden",
+                    "top_k": 5,
+                    "threshold": 0.0,
+                    "judge": False,
+                    "expand_neighbors": True,
+                },
             )
             assert run.status_code == 202
             report = await _wait_job(client, run.json()["id"])
             assert report["status"] == "done"
             assert report["result"]["config"]["judge"] is False
+            assert report["result"]["config"]["expand_neighbors"] is True
             assert report["result"]["per_question"]
 
             reports = await client.get("/api/eval/reports", headers=HEADERS)
@@ -241,6 +248,7 @@ async def test_eval_page_served(tmp_path):
         assert page.status_code == 200
         assert "RAG 评测" in page.text
         assert 'id="gen-btn"' in page.text
+        assert 'id="neighbor-expand"' in page.text
         for element_id in (
             "edit-set",
             "edit-set-select",

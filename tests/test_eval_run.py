@@ -12,7 +12,9 @@ class FakeKB:
     def __init__(self, rows):
         self._rows = rows
 
-    async def retrieve_full(self, query, top_k=None, threshold=None):
+    async def retrieve_full(
+        self, query, top_k=None, threshold=None, *, expand_neighbors=False
+    ):
         rows = self._rows.get(query, [])
         context = "\n\n".join(
             f"[{r.doc_id}#{r.chunk_index}] {r.title} / {r.heading}\n{r.content}"
@@ -26,10 +28,14 @@ class FailingKB(FakeKB):
         super().__init__(rows)
         self._fail_query = fail_query
 
-    async def retrieve_full(self, query, top_k=None, threshold=None):
+    async def retrieve_full(
+        self, query, top_k=None, threshold=None, *, expand_neighbors=False
+    ):
         if query == self._fail_query:
             raise RuntimeError("retrieval exploded")
-        return await super().retrieve_full(query, top_k, threshold)
+        return await super().retrieve_full(
+            query, top_k, threshold, expand_neighbors=expand_neighbors
+        )
 
 
 class FakeChat:
@@ -40,11 +46,79 @@ class FakeChat:
         return Result()
 
 
+class CaptureChat(FakeChat):
+    def __init__(self):
+        self.messages = None
+
+    async def ainvoke(self, messages):
+        self.messages = messages
+        return await super().ainvoke(messages)
+
+
+class NeighborKB(FakeKB):
+    """模拟开启邻页扩展：context/context_chunks 比主命中多一页。"""
+
+    async def retrieve_full(
+        self, query, top_k=None, threshold=None, *, expand_neighbors=False
+    ):
+        result = await super().retrieve_full(
+            query, top_k, threshold, expand_neighbors=expand_neighbors
+        )
+        if not expand_neighbors:
+            return result
+        neighbor = Retrieved("pdf-a", 99, "A", "第 2 页", "邻居补充内容", 0.0)
+        context = result.context + "\n\n邻居补充内容"
+        return RetrievalResult(
+            chunks=result.chunks,
+            citations=[],
+            context=context,
+            context_chunks=[*result.chunks, neighbor],
+        )
+
+
 class FakeServices:
     def __init__(self, rows):
         self.settings = Settings(_env_file=None, model_provider="mock")
         self.kb = FakeKB(rows)
         self.chat = FakeChat()
+
+
+async def test_eval_uses_expanded_context_when_enabled():
+    row = Retrieved("pdf-a", 0, "A", "第 1 页", "正文", 0.9)
+    services = FakeServices({})
+    services.kb = NeighborKB({"Q": [row]})
+    services.chat = CaptureChat()
+    questions = [
+        {
+            "id": "q001",
+            "question": "Q",
+            "type": "factual",
+            "relevant": [{"doc_id": "pdf-a", "page": 1}],
+            "reference_answer": "A",
+            "notes": "",
+        }
+    ]
+    captured = {}
+
+    async def judge(samples):
+        captured["samples"] = samples
+        return [{"faithfulness": 1.0} for _ in samples], "custom"
+
+    report = await run_evaluation(
+        services,
+        questions,
+        use_judge=True,
+        judge_fn=judge,
+        expand_neighbors=True,
+    )
+    prompt = "\n".join(str(message.content) for message in services.chat.messages)
+    assert "邻居补充内容" in prompt
+    assert any(
+        "邻居补充内容" in context
+        for sample in captured["samples"]
+        for context in sample["contexts"]
+    )
+    assert report["config"]["expand_neighbors"] is True
 
 
 async def test_run_evaluation_with_fake_judge():
@@ -84,9 +158,16 @@ async def test_run_evaluation_with_fake_judge():
         ], "fallback"
 
     report = await run_evaluation(
-        services, questions, top_k=5, threshold=0.0, use_judge=True, judge_fn=judge
+        services,
+        questions,
+        top_k=5,
+        threshold=0.0,
+        use_judge=True,
+        judge_fn=judge,
+        expand_neighbors=True,
     )
 
+    assert report["config"]["expand_neighbors"] is True
     assert report["retrieval"]["recall@1"] == 0.5
     assert report["retrieval"]["mrr"] == 0.5
     assert report["retrieval"]["negative_fp_rate"] == 0.0

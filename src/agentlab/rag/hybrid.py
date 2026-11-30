@@ -22,6 +22,32 @@ logger = logging.getLogger(__name__)
 # RRF 常数 k=60：抑制高排名差异带来的分数抖动，是常见经验取值。
 RRF_K = 60
 _IDENTIFIER = re.compile(r"[a-z0-9_.#$/\-]+")
+# 结构性页面标题（精确匹配标题段，避免误伤 "Reference Types"/"目录服务"）。
+_NOISE_TITLES = frozenset(
+    {
+        "目录",
+        "封面",
+        "致谢",
+        "谢谢",
+        "参考文献",
+        "参考资料",
+        "agenda",
+        "table of contents",
+        "contents",
+        "cover",
+        "thank you",
+        "thanks",
+        "q&a",
+        "q & a",
+        "references",
+        "bibliography",
+        "acknowledgements",
+        "acknowledgments",
+    }
+)
+_NOISE_APPENDIX_RE = re.compile(
+    r"^附录(?:\s*[A-Za-z0-9一二三四五六七八九十]+)?(?:[：:].*)?$"
+)
 # 停用词不参与 BM25：否则「你是」这类短查询会命中所有含「你/是」的片段。
 STOPWORDS = frozenset(
     """
@@ -42,6 +68,24 @@ def tokenize(text: str) -> list[str]:
         for t in tokens
         if any(ch.isalnum() for ch in t) and t not in STOPWORDS
     ]
+
+
+def _is_noise_title(text: str) -> bool:
+    """标题段是否恰好是目录/封面/致谢等结构页标题。"""
+    cleaned = text.strip().lstrip("#").strip().strip("*_ ").lower()
+    return cleaned in _NOISE_TITLES or bool(_NOISE_APPENDIX_RE.match(cleaned))
+
+
+def _is_noise_page(heading: str, merged: str) -> bool:
+    """按标题段和正文首个有效行判断结构页，避免子串误伤正常内容。"""
+    for part in (heading or "").split(" / "):
+        if _is_noise_title(part):
+            return True
+    for line in merged.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return _is_noise_title(stripped)
+    return False
 
 
 class HybridRetriever:
@@ -176,13 +220,19 @@ class HybridRetriever:
                 merged = text
         return merged
 
-    def _neighbor_blocks(self, rows: list[Retrieved]) -> list[Retrieved]:
-        """为带页码的命中补充前/后各一页，按页合并后受 token 预算约束。
+    def _neighbor_blocks(
+        self, rows: list[Retrieved], query: str
+    ) -> list[Retrieved]:
+        """为带页码的命中补充前/后各一页，按页合并并做相关性/预算过滤。
 
         邻页只用于组装聊天 context：不进入 ``chunks``/检索指标，不重复主命中
-        所在页，按页合并去重并受 ``RAG_NEIGHBOR_MAX_TOKENS`` 截断。
+        所在页；结构性噪声页、与 query 无词项重叠的页会被丢弃，最后受
+        ``RAG_NEIGHBOR_MAX_TOKENS`` 截断。
         """
         if self._index is None:
+            return []
+        query_terms = set(tokenize(query))
+        if not query_terms:
             return []
         pages = self._index[3]
         primary_pages = set()
@@ -215,14 +265,28 @@ class HybridRetriever:
             if len(blocks) >= self.settings.rag_neighbor_max_chunks:
                 break
             page_chunks = pages[(doc_id, _page)]
+            first = min(page_chunks, key=lambda item: item.chunk_index)
             merged = self._merge_page_chunks(page_chunks)
             if not merged:
                 continue
+            if self.settings.rag_neighbor_skip_noise and _is_noise_page(
+                first.heading or "", merged
+            ):
+                continue
+            page_terms = set(tokenize(merged))
+            overlap = len(query_terms & page_terms)
+            if self.settings.rag_neighbor_min_overlap > 0:
+                if overlap == 0:
+                    continue
+                if (
+                    overlap / len(query_terms)
+                    < self.settings.rag_neighbor_min_overlap
+                ):
+                    continue
             tokens = count_tokens(merged)
             # 超预算的页整页跳过，避免截出半页；后续更小的页仍可补充。
             if used_tokens + tokens > self.settings.rag_neighbor_max_tokens:
                 continue
-            first = min(page_chunks, key=lambda item: item.chunk_index)
             blocks.append(
                 Retrieved(
                     doc_id=doc_id,
@@ -240,11 +304,12 @@ class HybridRetriever:
         self,
         result: RetrievalResult,
         expand_neighbors: bool,
+        query: str,
     ) -> RetrievalResult:
         """主命中与顺序保持不变；邻页只扩充 context 与引用，不扩充 chunks。
 
         这样检索单元仍是 top_k 条，评测/管理页看到的返回条数不变；邻页内容
-        经过按页合并、去重与 token 预算后再送入 LLM。
+        经过相关性过滤、按页合并、去重与 token 预算后再送入 LLM。
         """
         if (
             not expand_neighbors
@@ -252,7 +317,7 @@ class HybridRetriever:
             or not result.chunks
         ):
             return result
-        blocks = self._neighbor_blocks(result.chunks)
+        blocks = self._neighbor_blocks(result.chunks, query)
         if not blocks:
             return result
         context = "\n\n".join(
@@ -270,6 +335,7 @@ class HybridRetriever:
             context=context,
             expanded_queries=result.expanded_queries,
             mode=result.mode + "+neighbors",
+            context_chunks=[*result.chunks, *blocks],
         )
 
     async def retrieve(
@@ -291,7 +357,7 @@ class HybridRetriever:
                 top_k=top_k,
                 threshold=threshold,
             )
-            return self._with_neighbors(result, expand_neighbors)
+            return self._with_neighbors(result, expand_neighbors, query)
 
         # 加权 RRF：向量路权重 (1-w)、BM25 路权重 w，每路按 weight/(k+rank) 累加。
         weight = self.settings.rag_bm25_weight
@@ -357,4 +423,5 @@ class HybridRetriever:
         return self._with_neighbors(
             RetrievalResult.from_chunks(rows, mode=mode, expanded_queries=expanded),
             expand_neighbors,
+            query,
         )

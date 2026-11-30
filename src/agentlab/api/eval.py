@@ -31,6 +31,7 @@ class RunRequest(BaseModel):
     top_k: int = Field(default=10, ge=1, le=20)
     threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     judge: bool = True
+    expand_neighbors: bool = False
 
 
 class SetPayload(BaseModel):
@@ -178,6 +179,7 @@ def create_eval_router() -> APIRouter:
                 threshold=payload.threshold,
                 use_judge=payload.judge,
                 progress=progress,
+                expand_neighbors=payload.expand_neighbors,
             )
             storage.save_report(settings, job.id, report)
             return report

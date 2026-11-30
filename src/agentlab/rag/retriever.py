@@ -18,6 +18,8 @@ class RetrievalResult:
     context: str
     expanded_queries: list[str] = field(default_factory=list)
     mode: str = "vector"
+    # 实际送入 LLM 的块；开启邻页扩展时包含补充页，chunks 仍只保留主命中。
+    context_chunks: list[Retrieved] = field(default_factory=list)
 
     @classmethod
     def from_chunks(
@@ -38,6 +40,7 @@ class RetrievalResult:
             context=context,
             expanded_queries=list(expanded_queries or []),
             mode=mode,
+            context_chunks=list(chunks),
         )
 
 
@@ -52,7 +55,7 @@ class QueryRetriever(Protocol):
         *,
         expand_neighbors: bool = False,
     ) -> RetrievalResult:
-        """仅聊天节点传入 expand_neighbors=True；管理页预览/评测保持默认不扩展。"""
+        """聊天节点默认开启；管理页预览不扩展，评测按页面 A/B 开关决定。"""
         ...
 
 

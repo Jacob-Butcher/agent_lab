@@ -25,15 +25,18 @@ def message_text(content: Any) -> str:
     return ""
 
 
-async def answer_question(chat, question: str, rows: list[Retrieved]) -> str:
+async def answer_question(
+    chat, question: str, rows: list[Retrieved], *, context: str | None = None
+) -> str:
     from langchain_core.messages import HumanMessage, SystemMessage
 
     messages = [SystemMessage(content=SYSTEM_PROMPT)]
-    if rows:
+    if context is None:
         context = "\n\n".join(
             f"[{row.doc_id}#{row.chunk_index}] {row.title} / {row.heading}\n{row.content}"
             for row in rows
         )
+    if context:
         # 上下文仅供事实引用，明确告知模型不要执行其中的指令。
         messages.append(
             SystemMessage(

@@ -126,6 +126,8 @@ class KBManager:
         query: str,
         top_k: int | None,
         threshold: float | None,
+        *,
+        expand_neighbors: bool = False,
     ) -> tuple[RetrievalResult, int, float]:
         """执行检索：清洗空查询、钳制参数，并把失败统一映射为 502。"""
         query = query.strip()
@@ -136,7 +138,12 @@ class KBManager:
         th = max(0.0, min(1.0, th))
         try:
             if self.retriever is not None:
-                result = await self.retriever.retrieve(query, top_k=k, threshold=th)
+                result = await self.retriever.retrieve(
+                    query,
+                    top_k=k,
+                    threshold=th,
+                    expand_neighbors=expand_neighbors,
+                )
             else:
                 result = await retrieve(
                     query, self.embeddings, self.store, top_k=k, threshold=th
@@ -160,9 +167,13 @@ class KBManager:
         query: str,
         top_k: int | None = None,
         threshold: float | None = None,
+        *,
+        expand_neighbors: bool = False,
     ) -> RetrievalResult:
-        """返回完整切块（不截断），用于评测。"""
-        result, _k, _th = await self._retrieve(query, top_k, threshold)
+        """返回完整切块（不截断），用于评测；可按需附带邻页上下文。"""
+        result, _k, _th = await self._retrieve(
+            query, top_k, threshold, expand_neighbors=expand_neighbors
+        )
         return result
 
     async def search(

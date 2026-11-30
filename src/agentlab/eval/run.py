@@ -35,6 +35,7 @@ async def run_evaluation(
     use_judge: bool = True,
     judge_fn=None,
     progress: Callable[[int, int, str], None] | None = None,
+    expand_neighbors: bool = False,
 ) -> dict[str, Any]:
     settings = services.settings
     effective_top_k = max(1, min(20, top_k))
@@ -55,7 +56,10 @@ async def run_evaluation(
         is_negative = item["type"] in NEGATIVE_TYPES
         try:
             result = await services.kb.retrieve_full(
-                item["question"], top_k=effective_top_k, threshold=effective_threshold
+                item["question"],
+                top_k=effective_top_k,
+                threshold=effective_threshold,
+                expand_neighbors=expand_neighbors,
             )
             retrieval_mode = result.mode or "vector"
             rows = result.chunks
@@ -71,7 +75,10 @@ async def run_evaluation(
                     "mrr": mrr_at(hits, 10),
                     "ndcg": ndcg_at(hits, 10, ideal_count=ideal_count),
                 }
-            answer = await answer_question(services.chat, item["question"], rows)
+            context_rows = result.context_chunks or rows
+            answer = await answer_question(
+                services.chat, item["question"], rows, context=result.context
+            )
         except Exception as exc:
             per_question.append(
                 {
@@ -124,7 +131,7 @@ async def run_evaluation(
                 "question": item["question"],
                 "answer": answer,
                 "reference": item["reference_answer"],
-                "contexts": [row.content for row in rows],
+                "contexts": [row.content for row in context_rows],
             }
         )
         if progress is not None:
@@ -195,6 +202,7 @@ async def run_evaluation(
             "chat_model": settings.chat_model,
             "embedding_model": settings.embedding_model,
             "retrieval": retrieval_mode,
+            "expand_neighbors": expand_neighbors,
         },
         "retrieval": retrieval,
         "answer_judge": answer_judge,
