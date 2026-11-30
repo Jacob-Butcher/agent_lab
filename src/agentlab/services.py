@@ -68,6 +68,8 @@ async def build_services(settings: Settings) -> Services:
             store,
             embeddings,
             batch_size=settings.embed_batch_size,
+            chunk_size=settings.rag_chunk_size_tokens,
+            chunk_overlap=settings.rag_chunk_overlap_tokens,
         )
     await retriever.rebuild()
 

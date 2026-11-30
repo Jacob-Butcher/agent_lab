@@ -2,7 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from agentlab.rag.corpus import load_corpus_dirs
+from agentlab.llm import HashEmbeddings
+from agentlab.rag.corpus import load_corpus_dirs, load_doc
+from agentlab.rag.ingest import ingest_corpus
+from agentlab.rag.store import InMemoryChunkStore
 
 
 def test_corpus_dir_exists():
@@ -69,3 +72,23 @@ def test_load_corpus_dirs_rejects_file_path(tmp_path):
     not_a_dir.write_text("x", encoding="utf-8")
     with pytest.raises(ValueError, match="not a directory"):
         load_corpus_dirs([not_a_dir])
+
+
+def test_doc_hash_reflects_chunk_params(tmp_path):
+    path = tmp_path / "a.md"
+    path.write_text("# A\n\n" + "句子。" * 200, encoding="utf-8")
+    assert load_doc(path, chunk_size=512).doc_hash != load_doc(path, chunk_size=256).doc_hash
+    assert len(load_doc(path, chunk_size=128).chunks) > len(load_doc(path, chunk_size=512).chunks)
+
+
+async def test_ingest_corpus_passes_chunk_size(tmp_path):
+    path = tmp_path / "a.md"
+    path.write_text("# A\n\n" + "句子。" * 200, encoding="utf-8")
+    embeddings = HashEmbeddings(64)
+    small = await ingest_corpus(
+        tmp_path, InMemoryChunkStore(), embeddings, chunk_size=128
+    )
+    large = await ingest_corpus(
+        tmp_path, InMemoryChunkStore(), embeddings, chunk_size=512
+    )
+    assert small.chunks > large.chunks

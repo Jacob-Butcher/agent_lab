@@ -90,6 +90,12 @@ docker compose logs -f app
 
 上传时可填可选 `doc_id`（小写字母/数字/点/下划线/短横线，≤64 字符）；留空自动生成「格式-内容哈希」。`.md` 文件以 frontmatter 的 `doc_id` 为准。
 
+切块策略：
+
+- 按 Markdown 标题层级优先，再按中英文句末标点/换行切句；超长句按逗号/空白回退，重叠只取完整句子。
+- 代码块与 Markdown 表格独立成块，不混入正文；超长代码重复围栏、超长表格重复表头。
+- 切块版本和参数进入文档哈希：升级或修改 `RAG_CHUNK_*` 后，下次启动会自动重新 embedding 全部文档（一次性成本）。
+
 上传内容保存在 `data/uploads/`（compose 已挂载）。内置 `data/corpus/` 文档在页面上只读，
 编辑后会在 `data/uploads/` 生成同名覆盖版本；删除覆盖版本会自动恢复内置内容。
 
@@ -155,6 +161,7 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `POSTGRES_DSN` / `REDIS_URL` | compose 内部地址 |
 | `MEMORY_BACKEND` | `redis` 或 `memory` |
 | `RAG_TOP_K` / `RAG_SCORE_THRESHOLD` | 检索数量与相似度阈值 |
+| `RAG_CHUNK_SIZE_TOKENS` / `RAG_CHUNK_OVERLAP_TOKENS` | 切块大小与重叠（近似 token），默认 `512` / `80` |
 | `MAX_HISTORY_MESSAGES` | 传给模型的最近消息数 |
 | `ADMIN_TOKEN` | 知识库管理页令牌，留空则禁用管理接口（503） |
 | `UPLOAD_DIR` | 上传文档目录（自带 compose 下须为 `data/uploads`） |

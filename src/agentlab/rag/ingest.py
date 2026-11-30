@@ -7,6 +7,7 @@ from langchain_core.embeddings import Embeddings
 
 from agentlab.models import CorpusDoc
 from agentlab.rag.corpus import load_corpus, load_corpus_dirs
+from agentlab.rag.splitter import DEFAULT_CHUNK_OVERLAP, DEFAULT_CHUNK_SIZE
 from agentlab.rag.store import ChunkStore
 
 
@@ -69,10 +70,19 @@ async def ingest_corpus(
     embeddings: Embeddings,
     batch_size: int = 10,
     reset: bool = False,
+    *,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    chunk_overlap: int = DEFAULT_CHUNK_OVERLAP,
 ) -> IngestStats:
-    """从单个目录加载语料并入库。"""
+    """从单个目录加载语料并入库，切块参数透传给加载器。"""
     return await ingest_docs(
-        load_corpus(corpus_dir), store, embeddings, batch_size=batch_size, reset=reset
+        load_corpus(
+            corpus_dir, chunk_size=chunk_size, chunk_overlap=chunk_overlap
+        ),
+        store,
+        embeddings,
+        batch_size=batch_size,
+        reset=reset,
     )
 
 
@@ -82,10 +92,15 @@ async def ingest_corpus_dirs(
     embeddings: Embeddings,
     batch_size: int = 10,
     reset: bool = False,
+    *,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    chunk_overlap: int = DEFAULT_CHUNK_OVERLAP,
 ) -> IngestStats:
     """从多个目录合并加载语料并入库（后者覆盖同名 doc_id）。"""
     return await ingest_docs(
-        load_corpus_dirs(directories),
+        load_corpus_dirs(
+            directories, chunk_size=chunk_size, chunk_overlap=chunk_overlap
+        ),
         store,
         embeddings,
         batch_size=batch_size,

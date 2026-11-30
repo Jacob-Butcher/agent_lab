@@ -21,8 +21,8 @@ from agentlab.parsing import ParseError, parse_document
 from agentlab.parsing.assemble import assemble
 from agentlab.parsing.base import sha256_bytes
 from agentlab.parsing.images import ImageOcr
-from agentlab.rag.corpus import load_doc, sha256_text
-from agentlab.rag.splitter import split_markdown
+from agentlab.rag.corpus import load_doc
+from agentlab.rag.splitter import chunker_hash, split_markdown
 from agentlab.rag.store import ChunkStore
 
 logger = logging.getLogger(__name__)
@@ -92,7 +92,15 @@ class DocumentService:
             existing = self.files.file_index().get(doc_id)
             if existing and not overwrite:
                 raise KbError(409, f"doc_id 已存在：{doc_id}，是否覆盖？")
-            chunks = list(split_markdown(body, doc_id, title))
+            chunks = list(
+                split_markdown(
+                    body,
+                    doc_id,
+                    title,
+                    chunk_size=self.settings.rag_chunk_size_tokens,
+                    chunk_overlap=self.settings.rag_chunk_overlap_tokens,
+                )
+            )
             if not chunks:
                 raise KbError(400, "文档切块后为空")
 
@@ -141,7 +149,15 @@ class DocumentService:
             raise KbError(400, "doc_id 不合法")
         title = parsed.title or Path(filename).stem
         body = assembled.markdown
-        chunks = list(split_markdown(body, doc_id, title))
+        chunks = list(
+            split_markdown(
+                body,
+                doc_id,
+                title,
+                chunk_size=self.settings.rag_chunk_size_tokens,
+                chunk_overlap=self.settings.rag_chunk_overlap_tokens,
+            )
+        )
         if not chunks:
             raise KbError(400, "文档切块后为空")
 
@@ -190,7 +206,15 @@ class DocumentService:
                 raise KbError(404, f"文档不存在：{doc_id}")
             metadata, _ = self.files.read(entry[0])
             title = str(metadata.get("title") or doc_id)
-            chunks = list(split_markdown(body, doc_id, title))
+            chunks = list(
+                split_markdown(
+                    body,
+                    doc_id,
+                    title,
+                    chunk_size=self.settings.rag_chunk_size_tokens,
+                    chunk_overlap=self.settings.rag_chunk_overlap_tokens,
+                )
+            )
             if not chunks:
                 raise KbError(400, "正文切块后为空")
 
@@ -219,7 +243,11 @@ class DocumentService:
             upload_path = uploads.get(doc_id)
             if upload_path is not None:
                 if doc_id in corpus:
-                    doc = load_doc(corpus[doc_id])
+                    doc = load_doc(
+                        corpus[doc_id],
+                        chunk_size=self.settings.rag_chunk_size_tokens,
+                        chunk_overlap=self.settings.rag_chunk_overlap_tokens,
+                    )
                     chunks = list(doc.chunks)
                     vectors = await self._embed(chunks)
                     upload_path.unlink()
@@ -265,7 +293,16 @@ class DocumentService:
     ) -> None:
         """写入索引；此时源文件已落盘，失败提示重启后自动重建。"""
         try:
-            await self.store.replace_doc(doc_id, sha256_text(body), chunks, vectors)
+            await self.store.replace_doc(
+                doc_id,
+                chunker_hash(
+                    body,
+                    self.settings.rag_chunk_size_tokens,
+                    self.settings.rag_chunk_overlap_tokens,
+                ),
+                chunks,
+                vectors,
+            )
         except Exception as exc:
             raise KbError(502, "源文件已保存，索引写入失败，重启后会自动重建") from exc
 
