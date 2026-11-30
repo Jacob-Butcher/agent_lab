@@ -157,3 +157,59 @@ def test_early_clause_does_not_create_tiny_fragments():
     chunks = split_markdown(text, "doc", "标题")
     assert len(chunks) >= 2
     assert all(count_tokens(chunk.content) > 100 for chunk in chunks[:-1])
+
+
+def test_indented_fence_inside_list_is_isolated():
+    text = (
+        "# 安装\n\n"
+        "1. 写入配置：\n\n"
+        "   ```python\n"
+        "   def hello():\n"
+        "       print('hi')\n"
+        "   ```\n\n"
+        "2. 保存文件。"
+    )
+    chunks = split_markdown(text, "doc", "标题")
+    code_chunks = [c for c in chunks if "```" in c.content]
+    assert len(code_chunks) == 1
+    assert "def hello" in code_chunks[0].content
+    assert "保存文件" not in code_chunks[0].content
+    for chunk in chunks:
+        if "```" not in chunk.content:
+            assert "def hello" not in chunk.content
+
+
+def test_tilde_fence_is_isolated():
+    text = "# 标题\n\n说明。\n\n~~~python\nprint(1)\n~~~\n\n后续。"
+    chunks = split_markdown(text, "doc", "标题")
+    code_chunks = [c for c in chunks if "~~~" in c.content]
+    assert len(code_chunks) == 1
+    assert "print(1)" in code_chunks[0].content
+    assert "说明。" not in code_chunks[0].content
+
+
+def test_placeholder_like_text_is_preserved():
+    text = "# 标题\n\n正文 @@CHUNK_BLOCK_0@@ 结束。"
+    chunks = split_markdown(text, "doc", "标题")
+    assert any("@@CHUNK_BLOCK_0@@" in chunk.content for chunk in chunks)
+
+    with_code = text + "\n\n```python\nprint(1)\n```"
+    chunks = split_markdown(with_code, "doc", "标题")
+    assert any("@@CHUNK_BLOCK_0@@" in chunk.content for chunk in chunks)
+    assert sum("print(1)" in chunk.content for chunk in chunks) == 1
+
+
+def test_crlf_and_lf_produce_identical_chunks():
+    lf = "# 标题\n\n第一句。\n\n第二句。"
+    crlf = lf.replace("\n", "\r\n")
+    assert [c.content for c in split_markdown(lf, "d", "T")] == [
+        c.content for c in split_markdown(crlf, "d", "T")
+    ]
+    assert chunker_hash(crlf, 512, 80) == chunker_hash(lf, 512, 80)
+
+
+def test_large_unpunctuated_text_is_chunked_linearly():
+    text = "# 标题\n\n" + "中" * 100_000
+    chunks = split_markdown(text, "doc", "标题")
+    assert len(chunks) >= 150
+    assert all(count_tokens(c.content) <= 512 + 8 for c in chunks)

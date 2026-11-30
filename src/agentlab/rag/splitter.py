@@ -9,6 +9,7 @@
 
 import hashlib
 import re
+import secrets
 from dataclasses import dataclass
 from typing import Literal
 
@@ -23,12 +24,14 @@ CHUNKER_VERSION = "sentence-v2"
 # 近似 token 计量：CJK/全角标点 1 个，ASCII 字母数字下划线串约 4 字符 1 个，其他非空白符号 1 个
 _TOKEN_RE = re.compile(r"[㐀-鿿＀-￯]|[A-Za-z0-9_]+|\S")
 _ASCII_RUN_RE = re.compile(r"[A-Za-z0-9_]+")
-# 围栏代码块：```` ```lang ```` 开头，直到独占一行的闭合围栏
-_FENCE_RE = re.compile(r"^```[^\n]*\n.*?^```[ \t]*$", re.DOTALL | re.MULTILINE)
+# 围栏代码块：允许 0 个或多个缩进（列表项内常见），支持 ``` 与 ~~~，
+# 闭合围栏必须与开启围栏同字符同长度。
+_FENCE_RE = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n.*?^[ \t]*(?P=fence)[ \t]*$",
+    re.DOTALL | re.MULTILINE,
+)
 # Markdown 表格：至少两行，去掉缩进后以 ``|`` 开头且以 ``|`` 结尾
 _TABLE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*(?:\n[ \t]*\|.*\|[ \t]*)+$", re.MULTILINE)
-_PLACEHOLDER_RE = re.compile(r"(@@CHUNK_BLOCK_\d+@@)")
-_PLACEHOLDER_ID_RE = re.compile(r"@@CHUNK_BLOCK_(\d+)@@")
 # 句子边界：中文句末标点总是断开；英文 ! ? . 仅在空白/结尾前断开，
 # 避免把 spring.transaction、3.14、URL 中点号当成句末。
 _SENTENCE_END_RE = re.compile(r"[。！？；;]|[!?](?=\s|$)|\.(?=\s|$)|\n")
@@ -52,13 +55,22 @@ def count_tokens(text: str) -> int:
     return sum(_token_cost(match.group(0)) for match in _TOKEN_RE.finditer(text))
 
 
+def _normalize_newlines(text: str) -> str:
+    """统一 CRLF/CR 为 LF，保证编辑器保存与文件读取得到一致的切块与哈希。"""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def chunker_hash(text: str, chunk_size: int, chunk_overlap: int) -> str:
     """计算切块器指纹。
 
     版本号、块大小、重叠都进入哈希：只要切块算法或参数变化，哈希就会改变，
     增量入库据此判断旧切块已过期并重新嵌入，避免新旧粒度混在同一索引里。
+    换行先归一化，避免 CRLF 与 LF 仅因编辑器差异触发无意义重建。
     """
-    payload = f"{CHUNKER_VERSION}|{chunk_size}|{chunk_overlap}|{text}"
+    payload = (
+        f"{CHUNKER_VERSION}|{chunk_size}|{chunk_overlap}|"
+        f"{_normalize_newlines(text)}"
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -76,37 +88,48 @@ def _has_content(text: str) -> bool:
     return any(ch.isalnum() for ch in text)
 
 
-def _collect_blocks(text: str) -> tuple[str, dict[int, tuple[str, str, str]]]:
-    """把围栏代码与表格替换为占位符，返回替换后文本与块字典。
+def _collect_blocks(
+    text: str, nonce: str
+) -> tuple[str, dict[int, tuple[str, str, str]], re.Pattern[str]]:
+    """把围栏代码与表格替换为占位符，返回替换后文本、块字典与占位符正则。
 
-    先提取代码块再扫描表格：代码块内部可能含 ``|``，先被占位符保护后就不会
-    被表格正则误吞。
+    占位符带每次调用随机生成的 nonce，避免正文中恰好出现 ``@@...@@`` 时被误认
+    为块。先提取代码块再扫描表格：代码内部可能含 ``|``，保护后不会被表格正则
+    误吞。
     """
     blocks: dict[int, tuple[str, str, str]] = {}
+    # 外层捕获组让 str.split 保留完整占位符；内层组才是块编号。
+    placeholder_re = re.compile(rf"(@@{nonce}_(\d+)@@)")
 
     def replace(match: re.Match[str], kind: str) -> str:
         raw = match.group(0)
         lang = ""
         if kind == "code":
-            lang = raw.split("\n", 1)[0][3:].strip()
+            first_line = raw.split("\n", 1)[0].strip()
+            fence = match.group("fence")
+            lang = first_line[len(fence) :].strip()
         index = len(blocks)
         blocks[index] = (kind, raw, lang)
-        return f"@@CHUNK_BLOCK_{index}@@"
+        return f"@@{nonce}_{index}@@"
 
     text = _FENCE_RE.sub(lambda m: replace(m, "code"), text)
     text = _TABLE_RE.sub(lambda m: replace(m, "table"), text)
-    return text, blocks
+    return text, blocks, placeholder_re
 
 
-def _window_end(text: str, limit: int) -> int:
-    """返回累计 token 不超过 limit 的最大字符前缀长度。"""
+def _window_end(text: str, limit: int, start: int = 0) -> int:
+    """从 start 起返回累计 token 不超过 limit 的最大绝对字符下标。
+
+    返回原字符串下标而非切片，避免对超长文本反复复制尾部（否则整体退化为
+    O(n²)，大文件会长时间阻塞事件循环）。
+    """
     total = 0
-    for match in _TOKEN_RE.finditer(text):
+    for match in _TOKEN_RE.finditer(text, start):
         cost = _token_cost(match.group(0))
         if total + cost > limit:
-            if match.start() == 0:
+            if match.start() == start:
                 # 单个超长 ASCII 串：按约 4 字符 1 token 退化为字符硬切
-                return min(len(match.group(0)), max(1, limit * 4))
+                return start + min(len(match.group(0)), max(1, limit * 4))
             return match.start()
         total += cost
     return len(text)
@@ -138,23 +161,32 @@ def _choose_cut(window: str) -> int:
 
 
 def _split_oversized(text: str, limit: int) -> list[str]:
-    """把超长正文原子按降级顺序切成若干不超过 limit 的片段。"""
-    remaining = text
+    """把超长正文原子按降级顺序切成若干不超过 limit 的片段。
+
+    使用绝对下标推进，不复制剩余字符串；配合 ``_window_end`` 的增量扫描，
+    超长无标点文本保持近似线性时间。
+    """
     parts: list[str] = []
-    while remaining and count_tokens(remaining) > limit:
-        end = _window_end(remaining, limit)
-        window = remaining[:end]
+    pos = 0
+    length = len(text)
+    while pos < length:
+        while pos < length and text[pos].isspace():
+            pos += 1
+        if pos >= length:
+            break
+        end = _window_end(text, limit, pos)
+        if end >= length:
+            parts.append(text[pos:].strip())
+            break
+        window = text[pos:end]
         cut = min(max(_choose_cut(window), 1), len(window))
         piece = window[:cut].rstrip()
         if not piece:
             piece = window
             cut = len(window)
         parts.append(piece)
-        remaining = remaining[cut:].lstrip()
-    tail = remaining.strip()
-    if tail:
-        parts.append(tail)
-    return parts
+        pos += cut
+    return [part for part in parts if part]
 
 
 def _sentences(text: str):
@@ -190,30 +222,37 @@ def _text_atoms(text: str, chunk_size: int) -> list[_Atom]:
 
 
 def _section_atoms(
-    content: str, blocks: dict[int, tuple[str, str, str]], chunk_size: int
+    content: str,
+    blocks: dict[int, tuple[str, str, str]],
+    chunk_size: int,
+    placeholder_re: re.Pattern[str],
 ) -> list[_Atom]:
-    """把一个小节内容拆成正文、代码、表格原子。"""
+    """把一个小节内容拆成正文、代码、表格原子；无法识别的占位符按正文处理。"""
     atoms: list[_Atom] = []
-    for piece in _PLACEHOLDER_RE.split(content):
+    for piece in placeholder_re.split(content):
         if not piece:
             continue
-        placeholder = _PLACEHOLDER_ID_RE.fullmatch(piece)
+        placeholder = placeholder_re.fullmatch(piece)
         if placeholder:
-            kind, raw, _lang = blocks[int(placeholder.group(1))]
-            atoms.append(_Atom(kind, raw, count_tokens(raw)))
-        else:
-            atoms.extend(_text_atoms(piece, chunk_size))
+            index = int(placeholder.group(2))
+            if index in blocks:
+                kind, raw, _lang = blocks[index]
+                atoms.append(_Atom(kind, raw, count_tokens(raw)))
+                continue
+        atoms.extend(_text_atoms(piece, chunk_size))
     return atoms
 
 
 def _split_code_block(raw: str, chunk_size: int) -> list[str]:
-    """超长代码块按原始围栏分组，每组重新包上同样的语言围栏。"""
+    """超长代码块按原始围栏分组，每组重新包上同语言、同字符的闭合围栏。"""
     lines = raw.splitlines()
     body = lines[1:-1] if len(lines) >= 2 else lines
-    open_fence = lines[0].rstrip() if lines else "```"
+    open_fence = lines[0].strip() if lines else "```"
+    fence_match = re.match(r"(`{3,}|~{3,})", open_fence)
+    close_fence = fence_match.group(1) if fence_match else "```"
 
     def wrap(body_text: str) -> str:
-        return f"{open_fence}\n{body_text}\n```"
+        return f"{open_fence}\n{body_text}\n{close_fence}"
 
     body_limit = max(1, chunk_size - count_tokens(wrap("")))
     pieces: list[str] = []
@@ -333,7 +372,8 @@ def split_markdown(
 
     标题层级会拼接进 ``heading``；代码块与表格始终独立成块，不与正文混排。
     """
-    protected, blocks = _collect_blocks(text)
+    text = _normalize_newlines(text)
+    protected, blocks, placeholder_re = _collect_blocks(text, secrets.token_hex(8))
     header_splitter = MarkdownHeaderTextSplitter(
         headers_to_split_on=[("#", "h1"), ("##", "h2"), ("###", "h3")]
     )
@@ -359,7 +399,9 @@ def split_markdown(
             for key in ("h1", "h2", "h3")
             if section.metadata.get(key)
         )
-        atoms = _section_atoms(section.page_content, blocks, chunk_size)
+        atoms = _section_atoms(
+            section.page_content, blocks, chunk_size, placeholder_re
+        )
         buffer: list[_Atom] = []
         for atom in atoms:
             if atom.kind == "text":
