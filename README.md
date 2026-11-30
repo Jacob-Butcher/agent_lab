@@ -130,6 +130,7 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 4. 生成与评审的模型跟随 `CHAT_MODEL` / `EMBEDDING_MODEL`（默认 `qwen-plus` / `text-embedding-v4`），
    会产生 API 费用；建议先用 20–30 条题、关闭回答评审跑一轮检索指标
 5. 评测报告保存在 `data/eval/reports/`，可在页面下载
+- 保存后的评测集可在同一页面加载、编辑题目/答案/相关页、增删题目或删除集合；覆盖保存保留创建时间。
 
 本地开发需显式安装可选依赖组：`uv sync --group eval`。已部署实例需重新构建镜像
 （`docker compose up -d --build`）才会安装评测依赖，单独 `docker compose up -d` 不会生效；

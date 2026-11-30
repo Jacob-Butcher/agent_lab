@@ -82,6 +82,33 @@ async def test_eval_sets_crud(tmp_path):
         await services.close()
 
 
+async def test_put_set_preserves_created_at(tmp_path):
+    app, services = await _make_app(tmp_path)
+    question = {
+        "id": "q001",
+        "question": "Q",
+        "type": "factual",
+        "relevant": [{"doc_id": "pdf-a", "page": 1}],
+        "reference_answer": "A",
+        "notes": "",
+    }
+    try:
+        async with _client(app) as client:
+            first = await client.put(
+                "/api/eval/sets/golden", headers=HEADERS, json={"questions": [question]}
+            )
+            created = first.json()["created_at"]
+            edited = {**question, "question": "新问题"}
+            second = await client.put(
+                "/api/eval/sets/golden", headers=HEADERS, json={"questions": [edited]}
+            )
+            assert second.json()["created_at"] == created
+            loaded = await client.get("/api/eval/sets/golden", headers=HEADERS)
+            assert loaded.json()["questions"][0]["question"] == "新问题"
+    finally:
+        await services.close()
+
+
 async def test_eval_generate_requires_dependencies(tmp_path, monkeypatch):
     app, services = await _make_app(tmp_path)
     try:
@@ -214,6 +241,10 @@ async def test_eval_page_served(tmp_path):
         assert page.status_code == 200
         assert "RAG 评测" in page.text
         assert 'id="gen-btn"' in page.text
+        assert 'id="edit-set-select"' in page.text
+        assert 'id="load-set-btn"' in page.text
+        assert 'id="edit-questions"' in page.text
+        assert "loadSetForEdit" in page.text
         assert "innerHTML" not in page.text
         assert 'href="/admin/eval"' in kb.text
     finally:

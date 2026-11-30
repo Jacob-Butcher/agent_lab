@@ -16,6 +16,7 @@
   h2 { font-size:14px; margin:0 0 12px; color:var(--muted); font-weight:600; }
   button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:7px 14px; cursor:pointer; font-size:13px; }
   button.secondary { background:#2a2f3d; }
+  button.danger { background: var(--danger); }
   button:disabled { opacity:.5; cursor:not-allowed; }
   input, select, textarea { background:#0e1118; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 8px; font-size:13px; }
   table { width:100%; border-collapse:collapse; font-size:12px; }
@@ -108,8 +109,27 @@
     </div>
   </section>
 
+  <section id="edit-set">
+    <h2>4. 编辑评测集</h2>
+    <div class="row">
+      <select id="edit-set-select" aria-label="选择要编辑的评测集"></select>
+      <button class="secondary" id="load-set-btn">加载</button>
+      <button class="secondary" id="add-question-btn">新增题目</button>
+      <button id="save-edits-btn">保存修改</button>
+      <button class="danger" id="delete-set-btn">删除评测集</button>
+      <span class="muted" id="edit-msg"></span>
+    </div>
+    <div class="muted" id="edit-meta" style="margin-top:8px"></div>
+    <div style="margin-top:8px; overflow:auto; max-height:480px">
+      <table>
+        <thead><tr><th>id</th><th>题型</th><th>问题</th><th>参考答案</th><th>相关页（doc_id#page，逗号分隔）</th><th></th></tr></thead>
+        <tbody id="edit-questions"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section>
-    <h2>4. 历史报告</h2>
+    <h2>5. 历史报告</h2>
     <div class="row"><button class="secondary" id="refresh-reports-btn">刷新</button>
       <span class="muted" id="reports-msg"></span></div>
     <div id="reports" class="muted" style="margin-top:8px"></div>
@@ -120,6 +140,7 @@
 const TOKEN_KEY = "kb_admin_token";
 let candidates = [];
 let lastReport = null;
+let editingSet = null;
 let deepLinkHandled = false;
 
 const jobButtons = () => [
@@ -314,6 +335,10 @@ async function saveSet() {
     toast("已保存评测集 " + name);
     await refreshSets();
     document.getElementById("set-select").value = name;
+    const editSelect = document.getElementById("edit-set-select");
+    if (Array.from(editSelect.options).some((option) => option.value === name)) {
+      editSelect.value = name;
+    }
   } catch (error) { if (error.message !== "unauthorized") toast(error.message, true); }
 }
 async function refreshSets() {
@@ -321,14 +346,198 @@ async function refreshSets() {
     const data = await api("/api/eval/sets");
     const select = document.getElementById("set-select");
     const current = select.value;
+    const editSelect = document.getElementById("edit-set-select");
+    const editCurrent = editSelect.value;
     select.textContent = "";
+    editSelect.textContent = "";
     for (const item of data.sets) {
       const option = document.createElement("option");
       option.value = item.name; option.textContent = item.name + " (" + item.count + ")";
       select.appendChild(option);
+      const editOption = document.createElement("option");
+      editOption.value = item.name; editOption.textContent = item.name + " (" + item.count + ")";
+      editSelect.appendChild(editOption);
     }
-    if (current) select.value = current;
+    if (Array.from(select.options).some((option) => option.value === current)) {
+      select.value = current;
+    }
+    if (Array.from(editSelect.options).some((option) => option.value === editCurrent)) {
+      editSelect.value = editCurrent;
+    }
   } catch (_) {}
+}
+function nextQuestionId() {
+  let max = 0;
+  const inputs = document.querySelectorAll('#edit-questions input[data-field="id"]');
+  for (const input of inputs) {
+    const match = /^q(\d+)$/.exec(input.value.trim());
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return "q" + String(max + 1).padStart(3, "0");
+}
+function renderQuestionEditor(questions) {
+  const tbody = document.getElementById("edit-questions");
+  tbody.textContent = "";
+  for (const question of questions) addQuestionRow(question);
+}
+function addQuestionRow(q) {
+  const tbody = document.getElementById("edit-questions");
+  const tr = document.createElement("tr");
+  tr.dataset.notes = (q && q.notes) || "";
+
+  const tdId = document.createElement("td");
+  const idInput = document.createElement("input");
+  idInput.dataset.field = "id";
+  idInput.style.width = "72px";
+  idInput.value = (q && q.id) || nextQuestionId();
+  idInput.setAttribute("aria-label", "题号");
+  tdId.appendChild(idInput);
+
+  const tdType = document.createElement("td");
+  const typeSelect = document.createElement("select");
+  typeSelect.dataset.field = "type";
+  typeSelect.setAttribute("aria-label", "题型");
+  for (const type of ["factual", "semantic", "negative", "distractor"]) {
+    const option = document.createElement("option");
+    option.value = type; option.textContent = type;
+    typeSelect.appendChild(option);
+  }
+  typeSelect.value = (q && q.type) || "factual";
+  tdType.appendChild(typeSelect);
+
+  const tdQuestion = document.createElement("td");
+  const questionInput = document.createElement("textarea");
+  questionInput.dataset.field = "question";
+  questionInput.style.minHeight = "48px";
+  questionInput.value = (q && q.question) || "";
+  questionInput.setAttribute("aria-label", "问题");
+  tdQuestion.appendChild(questionInput);
+
+  const tdReference = document.createElement("td");
+  const referenceInput = document.createElement("textarea");
+  referenceInput.dataset.field = "reference_answer";
+  referenceInput.style.minHeight = "48px";
+  referenceInput.value = (q && q.reference_answer) || "";
+  referenceInput.setAttribute("aria-label", "参考答案");
+  tdReference.appendChild(referenceInput);
+
+  const tdRelevant = document.createElement("td");
+  const relevantInput = document.createElement("input");
+  relevantInput.dataset.field = "relevant";
+  relevantInput.value = ((q && q.relevant) || [])
+    .map((entry) => entry.doc_id + "#" + entry.page)
+    .join(", ");
+  relevantInput.setAttribute("aria-label", "相关页");
+  tdRelevant.appendChild(relevantInput);
+
+  const tdDelete = document.createElement("td");
+  const deleteBtn = document.createElement("button");
+  deleteBtn.className = "danger";
+  deleteBtn.textContent = "删除";
+  deleteBtn.onclick = () => tr.remove();
+  tdDelete.appendChild(deleteBtn);
+
+  tr.append(tdId, tdType, tdQuestion, tdReference, tdRelevant, tdDelete);
+  tbody.appendChild(tr);
+  return tr;
+}
+function parseRelevant(value) {
+  if (!value || !value.trim()) return [];
+  const relevant = [];
+  for (const part of value.split(/[,，]/)) {
+    const trimmed = part.trim();
+    const match = /^([a-z0-9][a-z0-9._-]{0,63})#(\d+)$/.exec(trimmed);
+    if (!match) throw new Error("相关页格式应为 doc_id#page：" + trimmed);
+    relevant.push({ doc_id: match[1], page: Number(match[2]) });
+  }
+  return relevant;
+}
+function collectEditedQuestions() {
+  const questions = [];
+  const seen = new Set();
+  const rows = document.querySelectorAll("#edit-questions tr");
+  rows.forEach((tr, index) => {
+    const rowNumber = index + 1;
+    const id = tr.querySelector('input[data-field="id"]').value.trim();
+    const question = tr.querySelector('textarea[data-field="question"]').value.trim();
+    const reference_answer = tr.querySelector('textarea[data-field="reference_answer"]').value.trim();
+    if (!id || !question || !reference_answer) {
+      throw new Error("第 " + rowNumber + " 行缺少 id/问题/参考答案");
+    }
+    if (seen.has(id)) throw new Error("题号重复：" + id);
+    seen.add(id);
+    const type = tr.querySelector('select[data-field="type"]').value;
+    const relevant = parseRelevant(tr.querySelector('input[data-field="relevant"]').value);
+    questions.push({
+      id,
+      question,
+      type,
+      relevant,
+      reference_answer,
+      notes: tr.dataset.notes || "",
+    });
+  });
+  return questions;
+}
+async function loadSetForEdit(name) {
+  if (!name) { toast("请选择评测集", true); return; }
+  try {
+    const data = await api("/api/eval/sets/" + encodeURIComponent(name));
+    editingSet = data;
+    document.getElementById("edit-meta").textContent =
+      data.name + " · " + fmtTime(data.created_at) + " · " + data.questions.length + " 题";
+    renderQuestionEditor(data.questions || []);
+    document.getElementById("edit-msg").textContent = "";
+    toast("已加载评测集 " + data.name);
+    const runSelect = document.getElementById("set-select");
+    if (Array.from(runSelect.options).some((option) => option.value === name)) {
+      runSelect.value = name;
+    }
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(error.message, true);
+  }
+}
+async function saveEditedSet() {
+  if (!editingSet) { toast("请先加载评测集", true); return; }
+  let questions;
+  try {
+    questions = collectEditedQuestions();
+  } catch (error) {
+    toast(error.message, true);
+    return;
+  }
+  const btn = document.getElementById("save-edits-btn");
+  btn.disabled = true;
+  try {
+    const result = await api("/api/eval/sets/" + encodeURIComponent(editingSet.name), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ questions }),
+    });
+    editingSet = result;
+    document.getElementById("edit-meta").textContent =
+      result.name + " · " + fmtTime(result.created_at) + " · " + result.questions.length + " 题";
+    toast("已保存 " + result.questions.length + " 题");
+    await refreshSets();
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(error.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+async function deleteEditedSet() {
+  if (!editingSet) { toast("请先加载评测集", true); return; }
+  if (!window.confirm("确定删除评测集 " + editingSet.name + "？")) return;
+  try {
+    await api("/api/eval/sets/" + encodeURIComponent(editingSet.name), { method: "DELETE" });
+    toast("已删除评测集 " + editingSet.name);
+    editingSet = null;
+    document.getElementById("edit-meta").textContent = "";
+    document.getElementById("edit-questions").textContent = "";
+    await refreshSets();
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(error.message, true);
+  }
 }
 function renderMetrics(report) {
   const box = document.getElementById("metrics");
@@ -444,6 +653,12 @@ async function handleDeepLink() {
     if (exists) {
       select.value = setName;
       select.scrollIntoView({ behavior: "smooth", block: "center" });
+      const editSelect = document.getElementById("edit-set-select");
+      if (Array.from(editSelect.options).some((option) => option.value === setName)) {
+        editSelect.value = setName;
+        await loadSetForEdit(setName);
+        document.getElementById("edit-set").scrollIntoView({ behavior: "smooth" });
+      }
     } else {
       toast("未找到评测集：" + setName, true);
     }
@@ -455,6 +670,10 @@ document.getElementById("fetch-btn").onclick = fetchDocs;
 document.getElementById("gen-btn").onclick = generateCandidates;
 document.getElementById("save-set-btn").onclick = saveSet;
 document.getElementById("refresh-sets-btn").onclick = refreshSets;
+document.getElementById("load-set-btn").onclick = () => loadSetForEdit(document.getElementById("edit-set-select").value);
+document.getElementById("add-question-btn").onclick = () => addQuestionRow({id: nextQuestionId(), type: "factual", question: "", reference_answer: "", relevant: [], notes: ""});
+document.getElementById("save-edits-btn").onclick = saveEditedSet;
+document.getElementById("delete-set-btn").onclick = deleteEditedSet;
 document.getElementById("run-btn").onclick = runEvaluation;
 document.getElementById("download-btn").onclick = downloadReport;
 document.getElementById("refresh-reports-btn").onclick = refreshReports;
