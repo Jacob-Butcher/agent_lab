@@ -326,7 +326,7 @@ async def test_noise_page_is_gated_out():
     from agentlab.models import Retrieved
 
     chunks = [
-        Chunk("d", 0, "D", "幻灯片 1 / 目录", "ThreadLocal 目录"),
+        Chunk("d", 0, "D", "幻灯片 1 / 目录：", "ThreadLocal 目录"),
         Chunk("d", 1, "D", "幻灯片 2", "ThreadLocal 内存泄漏"),
     ]
     primary = Retrieved("d", 1, "D", "幻灯片 2", "ThreadLocal 内存泄漏", 0.9)

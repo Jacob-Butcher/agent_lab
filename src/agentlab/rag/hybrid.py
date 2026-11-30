@@ -72,7 +72,7 @@ def tokenize(text: str) -> list[str]:
 
 def _is_noise_title(text: str) -> bool:
     """标题段是否恰好是目录/封面/致谢等结构页标题。"""
-    cleaned = text.strip().lstrip("#").strip().strip("*_ ").lower()
+    cleaned = text.strip().lstrip("#").strip().strip("*_ ").rstrip("：:").lower()
     return cleaned in _NOISE_TITLES or bool(_NOISE_APPENDIX_RE.match(cleaned))
 
 
