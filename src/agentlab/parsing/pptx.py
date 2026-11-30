@@ -31,8 +31,13 @@ def parse_pptx(filename: str, data: bytes, settings: Settings) -> ParsedDocument
             title_shape = slide.shapes.title
             slide_title = ""
             if title_shape is not None and title_shape.has_text_frame:
+                # 去掉标题自带的 Markdown 井号，避免生成 `### ## 标题` 这类嵌套标题。
                 slide_title = (
-                    clean_text(title_shape.text_frame.text).split("\n", 1)[0].strip()[:120]
+                    clean_text(title_shape.text_frame.text)
+                    .split("\n", 1)[0]
+                    .strip()
+                    .lstrip("#")
+                    .strip()[:120]
                 )
             slide_blocks: list[Block] = []
             # Top-level shapes only; grouped shapes (GROUP) are a known P1 limitation.

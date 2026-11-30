@@ -50,6 +50,22 @@ def test_parse_pptx_multi_slide_pages():
     assert "### 售后培训 2" in title_texts
 
 
+def test_pptx_title_markdown_marks_are_stripped():
+    import io
+
+    from pptx import Presentation
+
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+    slide.shapes.title.text = "## 退款政策"
+    slide.shapes.add_textbox(0, 0, 1000000, 500000).text_frame.text = "内容。"
+    buffer = io.BytesIO()
+    presentation.save(buffer)
+
+    doc = parse_pptx("x.pptx", buffer.getvalue(), _settings())
+    assert "### 退款政策" in [block.text for block in doc.blocks]
+
+
 async def test_pptx_title_becomes_heading():
     from agentlab.parsing.assemble import assemble
     from agentlab.rag.splitter import split_markdown
