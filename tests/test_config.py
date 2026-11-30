@@ -96,3 +96,18 @@ def test_invalid_hybrid_settings_rejected():
         _settings(model_provider="mock", query_expansion_count=6).validate_runtime()
     with pytest.raises(ValueError, match="RERANK_TIMEOUT_SECONDS"):
         _settings(model_provider="mock", rerank_timeout_seconds=0).validate_runtime()
+
+
+def test_chunk_defaults():
+    s = _settings()
+    assert s.rag_chunk_size_tokens == 512
+    assert s.rag_chunk_overlap_tokens == 80
+
+
+def test_invalid_chunk_settings_rejected():
+    with pytest.raises(ValueError, match="RAG_CHUNK_SIZE_TOKENS"):
+        _settings(model_provider="mock", rag_chunk_size_tokens=63).validate_runtime()
+    with pytest.raises(ValueError, match="RAG_CHUNK_OVERLAP_TOKENS"):
+        _settings(model_provider="mock", rag_chunk_overlap_tokens=512).validate_runtime()
+    with pytest.raises(ValueError, match="RAG_CHUNK_OVERLAP_TOKENS"):
+        _settings(model_provider="mock", rag_chunk_overlap_tokens=-1).validate_runtime()

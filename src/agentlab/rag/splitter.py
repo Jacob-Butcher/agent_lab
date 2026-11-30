@@ -1,31 +1,332 @@
-"""Markdown 切块：先按标题分层，再用递归切分器控制块大小与重叠。"""
+"""Markdown 切块：先保护代码/表格，再按标题分层，以近似 token 与句子边界打包。
 
-from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
+设计要点：
+- 代码块与表格在标题切分前替换为占位符，避免代码中的 ``#`` 被误判为标题；
+- 正文按句子原子打包，块大小用近似 LLM token 计量而不是字符数；
+- ``CHUNKER_VERSION`` 参与 ``chunker_hash``，算法/尺寸/重叠变化都会改变哈希，
+  使增量入库能识别出旧切块需要重新嵌入。
+"""
+
+import hashlib
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+from langchain_text_splitters import MarkdownHeaderTextSplitter
 
 from agentlab.models import Chunk
 
+DEFAULT_CHUNK_SIZE = 512
+DEFAULT_CHUNK_OVERLAP = 80
+CHUNKER_VERSION = "sentence-v2"
 
-def split_markdown(text: str, doc_id: str, title: str) -> tuple[Chunk, ...]:
-    """按 Markdown 标题分层切块，保留 h2/h1 作为切块 heading 元数据。"""
-    header_splitter = MarkdownHeaderTextSplitter(
-        headers_to_split_on=[("#", "h1"), ("##", "h2")]
-    )
-    header_docs = header_splitter.split_text(text)
+# 近似 token 计量：CJK/全角标点 1 个，ASCII 字母数字下划线串约 4 字符 1 个，其他非空白符号 1 个
+_TOKEN_RE = re.compile(r"[㐀-鿿＀-￯]|[A-Za-z0-9_]+|\S")
+_ASCII_RUN_RE = re.compile(r"[A-Za-z0-9_]+")
+# 围栏代码块：```` ```lang ```` 开头，直到独占一行的闭合围栏
+_FENCE_RE = re.compile(r"^```[^\n]*\n.*?^```[ \t]*$", re.DOTALL | re.MULTILINE)
+# Markdown 表格：至少两行，去掉缩进后以 ``|`` 开头且以 ``|`` 结尾
+_TABLE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*(?:\n[ \t]*\|.*\|[ \t]*)+$", re.MULTILINE)
+_PLACEHOLDER_RE = re.compile(r"(@@CHUNK_BLOCK_\d+@@)")
+_PLACEHOLDER_ID_RE = re.compile(r"@@CHUNK_BLOCK_(\d+)@@")
+# 句子边界：句末标点后（含标点）或换行处切分
+_SENTENCE_RE = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]*")
+_CLAUSE_DELIMS = ("，", ",", "：", ":", "、")
+_SAFE_DELIMS = ("/", ".", "_", "-")
 
-    # 先按 # / ## 切成小节，再在节内递归切分，让每个 chunk 都能带上所属标题。
-    text_splitter = RecursiveCharacterTextSplitter(
-        # 500 字块 + 50 字重叠：兼顾检索粒度与跨块句子的语义连续性。
-        chunk_size=500,
-        chunk_overlap=50,
-        separators=["\n\n", "\n", "。", "！", "？", " ", ""],
-    )
 
-    chunks: list[Chunk] = []
-    for piece in text_splitter.split_documents(header_docs):
-        content = piece.page_content.strip()
-        if not content:
+def _token_cost(piece: str) -> int:
+    """单个正则匹配片的 token 估算值。"""
+    if _ASCII_RUN_RE.fullmatch(piece):
+        return max(1, (len(piece) + 3) // 4)
+    return 1
+
+
+def count_tokens(text: str) -> int:
+    """近似估算 LLM token 数，不依赖网络或 tiktoken，保证离线与测试可复现。
+
+    CJK 字符与全角标点各计 1；ASCII 字母/数字/下划线连写按每 4 字符 1 个、
+    至少 1 个计；其他非空白符号各计 1；空白不计。
+    """
+    return sum(_token_cost(match.group(0)) for match in _TOKEN_RE.finditer(text))
+
+
+def chunker_hash(text: str, chunk_size: int, chunk_overlap: int) -> str:
+    """计算切块器指纹。
+
+    版本号、块大小、重叠都进入哈希：只要切块算法或参数变化，哈希就会改变，
+    增量入库据此判断旧切块已过期并重新嵌入，避免新旧粒度混在同一索引里。
+    """
+    payload = f"{CHUNKER_VERSION}|{chunk_size}|{chunk_overlap}|{text}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class _Atom:
+    """切块的最小不可分单元：kind 区分正文、代码与表格。"""
+
+    kind: Literal["text", "code", "table"]
+    text: str
+    tokens: int
+
+
+def _has_content(text: str) -> bool:
+    """是否含有字母/数字/CJK 等实质字符（用于丢弃纯空白或纯标点）。"""
+    return any(ch.isalnum() for ch in text)
+
+
+def _collect_blocks(text: str) -> tuple[str, dict[int, tuple[str, str, str]]]:
+    """把围栏代码与表格替换为占位符，返回替换后文本与块字典。
+
+    先提取代码块再扫描表格：代码块内部可能含 ``|``，先被占位符保护后就不会
+    被表格正则误吞。
+    """
+    blocks: dict[int, tuple[str, str, str]] = {}
+
+    def replace(match: re.Match[str], kind: str) -> str:
+        raw = match.group(0)
+        lang = ""
+        if kind == "code":
+            lang = raw.split("\n", 1)[0][3:].strip()
+        index = len(blocks)
+        blocks[index] = (kind, raw, lang)
+        return f"@@CHUNK_BLOCK_{index}@@"
+
+    text = _FENCE_RE.sub(lambda m: replace(m, "code"), text)
+    text = _TABLE_RE.sub(lambda m: replace(m, "table"), text)
+    return text, blocks
+
+
+def _window_end(text: str, limit: int) -> int:
+    """返回累计 token 不超过 limit 的最大字符前缀长度。"""
+    total = 0
+    for match in _TOKEN_RE.finditer(text):
+        cost = _token_cost(match.group(0))
+        if total + cost > limit:
+            if match.start() == 0:
+                # 单个超长 ASCII 串：按约 4 字符 1 token 退化为字符硬切
+                return min(len(match.group(0)), max(1, limit * 4))
+            return match.start()
+        total += cost
+    return len(text)
+
+
+def _choose_cut(window: str) -> int:
+    """在窗口内选择切点，返回切点后应保留的字符数。
+
+    降级顺序：句内标点 → 尾部 40% 的空白 → 尾部 40% 的安全 ASCII 分隔符 →
+    硬切。优先在空白/分隔符处断开，避免把一个 ASCII 词从中间切断；只有当
+    这些边界不在窗口尾部时，才允许硬切。
+    """
+    for delim in _CLAUSE_DELIMS:
+        pos = window.rfind(delim)
+        if pos > 0:
+            return pos + 1
+    tail_start = int(len(window) * 0.6)
+    tail = window[tail_start:]
+    for ch in (" ", "\t", "\n"):
+        pos = tail.rfind(ch)
+        if pos > 0:
+            return tail_start + pos
+    for delim in _SAFE_DELIMS:
+        pos = tail.rfind(delim)
+        if pos > 0:
+            return tail_start + pos + 1
+    return len(window)
+
+
+def _split_oversized(text: str, limit: int) -> list[str]:
+    """把超长正文原子按降级顺序切成若干不超过 limit 的片段。"""
+    remaining = text
+    parts: list[str] = []
+    while remaining and count_tokens(remaining) > limit:
+        end = _window_end(remaining, limit)
+        window = remaining[:end]
+        cut = min(max(_choose_cut(window), 1), len(window))
+        piece = window[:cut].rstrip()
+        if not piece:
+            piece = window
+            cut = len(window)
+        parts.append(piece)
+        remaining = remaining[cut:].lstrip()
+    tail = remaining.strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _text_atoms(text: str, chunk_size: int) -> list[_Atom]:
+    """把一段正文切成句子原子；超长句子再走降级切分。"""
+    atoms: list[_Atom] = []
+    for raw in _SENTENCE_RE.findall(text):
+        sentence = raw.strip()
+        if not sentence or not _has_content(sentence):
             continue
-        heading = str(piece.metadata.get("h2") or piece.metadata.get("h1") or "")
+        tokens = count_tokens(sentence)
+        if tokens <= chunk_size:
+            atoms.append(_Atom("text", sentence, tokens))
+            continue
+        for part in _split_oversized(sentence, chunk_size):
+            part = part.strip()
+            if part and _has_content(part):
+                atoms.append(_Atom("text", part, count_tokens(part)))
+    return atoms
+
+
+def _section_atoms(
+    content: str, blocks: dict[int, tuple[str, str, str]], chunk_size: int
+) -> list[_Atom]:
+    """把一个小节内容拆成正文、代码、表格原子。"""
+    atoms: list[_Atom] = []
+    for piece in _PLACEHOLDER_RE.split(content):
+        if not piece:
+            continue
+        placeholder = _PLACEHOLDER_ID_RE.fullmatch(piece)
+        if placeholder:
+            kind, raw, _lang = blocks[int(placeholder.group(1))]
+            atoms.append(_Atom(kind, raw, count_tokens(raw)))
+        else:
+            atoms.extend(_text_atoms(piece, chunk_size))
+    return atoms
+
+
+def _split_code_block(raw: str, chunk_size: int) -> list[str]:
+    """超长代码块按原始围栏分组，每组重新包上同样的语言围栏。"""
+    lines = raw.splitlines()
+    body = lines[1:-1] if len(lines) >= 2 else lines
+    open_fence = lines[0].rstrip() if lines else "```"
+
+    def wrap(body_text: str) -> str:
+        return f"{open_fence}\n{body_text}\n```"
+
+    body_limit = max(1, chunk_size - count_tokens(wrap("")))
+    pieces: list[str] = []
+    current: list[str] = []
+    for line in body:
+        if current and count_tokens("\n".join([*current, line])) > body_limit:
+            pieces.append("\n".join(current))
+            current = []
+        if count_tokens(line) <= body_limit:
+            current.append(line)
+            continue
+        # 单行本身就超限：先冲刷缓冲区，再把这一行按 token 硬切
+        if current:
+            pieces.append("\n".join(current))
+            current = []
+        pieces.extend(_split_oversized(line, body_limit))
+    if current:
+        pieces.append("\n".join(current))
+    if not pieces:
+        pieces = [""]
+    return [wrap(piece) for piece in pieces]
+
+
+def _is_table_separator(row: str) -> bool:
+    """判断是否为 Markdown 表格的分隔行（如 ``| --- | :---: |``）。"""
+    stripped = row.strip()
+    return (
+        bool(stripped)
+        and "|" in stripped
+        and "-" in stripped
+        and all(ch in "|-: \t" for ch in stripped)
+    )
+
+
+def _split_table_block(raw: str, chunk_size: int) -> list[str]:
+    """超长表格按表头分组，每组重复表头（首行 + 分隔行）。
+
+    单行本身过宽时保留整行不拆分，避免把单元格从中间截断。
+    """
+    lines = [line for line in raw.splitlines() if line.strip()]
+    header: list[str] = []
+    rows = lines
+    if lines:
+        header = [lines[0]]
+        rows = lines[1:]
+        if rows and _is_table_separator(rows[0]):
+            header.append(rows[0])
+            rows = rows[1:]
+    header_text = "\n".join(header)
+    header_tokens = count_tokens(header_text)
+    groups: list[str] = []
+    current: list[str] = []
+    current_tokens = header_tokens
+    for row in rows:
+        row_tokens = count_tokens(row)
+        if current and current_tokens + row_tokens > chunk_size:
+            groups.append("\n".join([*header, *current]))
+            current = []
+            current_tokens = header_tokens
+        current.append(row)
+        current_tokens += row_tokens
+    if current:
+        groups.append("\n".join([*header, *current]))
+    if not groups:
+        groups = [header_text]
+    return groups
+
+
+def _block_chunks(atom: _Atom, chunk_size: int) -> list[str]:
+    """代码/表格原子：能放下就独占一块，否则走各自的分组策略。"""
+    if atom.tokens <= chunk_size:
+        return [atom.text]
+    if atom.kind == "code":
+        return _split_code_block(atom.text, chunk_size)
+    return _split_table_block(atom.text, chunk_size)
+
+
+def _pack_text(
+    atoms: list[_Atom], chunk_size: int, chunk_overlap: int
+) -> list[list[_Atom]]:
+    """贪心打包正文原子，溢出时以完整句子做重叠。"""
+    results: list[list[_Atom]] = []
+    current: list[_Atom] = []
+    current_tokens = 0
+    for atom in atoms:
+        if current and current_tokens + atom.tokens > chunk_size:
+            results.append(current)
+            # 只取完整尾句做重叠；最后一句本身超过重叠预算时不重叠
+            overlap: list[_Atom] = []
+            overlap_tokens = 0
+            if atom.tokens <= chunk_size:
+                for previous in reversed(current):
+                    if overlap_tokens + previous.tokens > chunk_overlap:
+                        break
+                    if overlap_tokens + previous.tokens + atom.tokens > chunk_size:
+                        break
+                    overlap.insert(0, previous)
+                    overlap_tokens += previous.tokens
+            current = overlap
+            current_tokens = overlap_tokens
+        current.append(atom)
+        current_tokens += atom.tokens
+    if current:
+        results.append(current)
+    return results
+
+
+def split_markdown(
+    text: str,
+    doc_id: str,
+    title: str,
+    *,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    chunk_overlap: int = DEFAULT_CHUNK_OVERLAP,
+) -> tuple[Chunk, ...]:
+    """按标题分层、按句子边界与近似 token 打包 Markdown 切块。
+
+    标题层级会拼接进 ``heading``；代码块与表格始终独立成块，不与正文混排。
+    """
+    protected, blocks = _collect_blocks(text)
+    header_splitter = MarkdownHeaderTextSplitter(
+        headers_to_split_on=[("#", "h1"), ("##", "h2"), ("###", "h3")]
+    )
+    chunks: list[Chunk] = []
+
+    def emit(content: str, heading: str) -> None:
+        content = content.strip()
+        if not content or not _has_content(content):
+            return
         chunks.append(
             Chunk(
                 doc_id=doc_id,
@@ -35,4 +336,27 @@ def split_markdown(text: str, doc_id: str, title: str) -> tuple[Chunk, ...]:
                 content=content,
             )
         )
+
+    for section in header_splitter.split_text(protected):
+        heading = " / ".join(
+            section.metadata[key]
+            for key in ("h1", "h2", "h3")
+            if section.metadata.get(key)
+        )
+        atoms = _section_atoms(section.page_content, blocks, chunk_size)
+        buffer: list[_Atom] = []
+        for atom in atoms:
+            if atom.kind == "text":
+                buffer.append(atom)
+                continue
+            # 块前先冲刷正文，块后正文重新开块，确保代码/表格不与散文同块
+            if buffer:
+                for group in _pack_text(buffer, chunk_size, chunk_overlap):
+                    emit(" ".join(item.text for item in group), heading)
+                buffer = []
+            for block_content in _block_chunks(atom, chunk_size):
+                emit(block_content, heading)
+        if buffer:
+            for group in _pack_text(buffer, chunk_size, chunk_overlap):
+                emit(" ".join(item.text for item in group), heading)
     return tuple(chunks)

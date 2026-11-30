@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     )
     rerank_candidates: int = 20
     rerank_timeout_seconds: float = 10.0
+    # 切块：按近似 token 计量，代码与表格走独立通道
+    rag_chunk_size_tokens: int = 512
+    rag_chunk_overlap_tokens: int = 80
     # 解析与上传：语料/上传目录、大小与页数上限、OCR、zip 解压限制
     ingest_on_startup: bool = True
     corpus_dir: str = "data/corpus"
@@ -121,6 +124,12 @@ class Settings(BaseSettings):
             raise ValueError("RERANK_CANDIDATES must be positive")
         if self.rerank_timeout_seconds <= 0:
             raise ValueError("RERANK_TIMEOUT_SECONDS must be positive")
+        if self.rag_chunk_size_tokens < 64:
+            raise ValueError("RAG_CHUNK_SIZE_TOKENS must be at least 64")
+        if not 0 <= self.rag_chunk_overlap_tokens < self.rag_chunk_size_tokens:
+            raise ValueError(
+                "RAG_CHUNK_OVERLAP_TOKENS must be between 0 and RAG_CHUNK_SIZE_TOKENS"
+            )
 
 
 @lru_cache

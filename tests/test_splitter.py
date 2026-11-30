@@ -1,9 +1,14 @@
+import re
 from pathlib import Path
 
 import pytest
 
 from agentlab.rag.corpus import load_corpus, load_doc
-from agentlab.rag.splitter import split_markdown
+from agentlab.rag.splitter import (
+    chunker_hash,
+    count_tokens,
+    split_markdown,
+)
 
 SAMPLE = """---
 doc_id: returns
@@ -55,3 +60,83 @@ def test_split_markdown_without_frontmatter():
     chunks = split_markdown("# 标题\n\n## 小节\n\n内容", "doc", "标题")
     assert chunks
     assert chunks[0].doc_id == "doc"
+
+
+def test_long_chinese_sentences_keep_sentence_boundaries():
+    lines = [
+        f"第{i}个语义单元说明ThreadLocal与内存泄漏的边界。"
+        for i in range(60)
+    ]
+    text = "# 标题\n\n" + "\n".join(lines)
+    chunks = split_markdown(text, "doc", "标题")
+    assert len(chunks) >= 2
+    for chunk in chunks:
+        assert any(ch.isalnum() for ch in chunk.content)
+        assert count_tokens(chunk.content) <= 512 + 8
+        assert chunk.content.strip()[-1] in "。！？；;"
+        assert len(chunk.content.strip()) > 1
+
+
+def test_english_chunks_do_not_split_words():
+    words = " ".join(f"alpha{index:03d}" for index in range(300))
+    text = f"# 标题\n\n{words}"
+    chunks = split_markdown(text, "doc", "标题")
+    assert len(chunks) >= 2
+    for chunk in chunks:
+        for token in chunk.content.split():
+            assert re.fullmatch(r"alpha\d+", token)
+
+
+def test_code_block_is_isolated_from_prose():
+    text = (
+        "# 标题\n\n"
+        "这是一句正文。\n\n"
+        "```python\n"
+        "def answer():\n"
+        "    return 42\n"
+        "```\n\n"
+        "这是另一句正文。"
+    )
+    chunks = split_markdown(text, "doc", "标题")
+    code_chunks = [c for c in chunks if "```" in c.content]
+    assert len(code_chunks) == 1
+    assert "这是一句正文。" not in code_chunks[0].content
+    assert "这是另一句正文。" not in code_chunks[0].content
+
+
+def test_large_code_block_splits_with_fences():
+    body = "\n".join("x = 1" for _ in range(400))
+    text = f"# 标题\n\n```python\n{body}\n```"
+    chunks = split_markdown(text, "doc", "标题")
+    code_chunks = [c for c in chunks if "```" in c.content]
+    assert len(code_chunks) >= 2
+    for chunk in code_chunks:
+        assert chunk.content.startswith("```")
+        assert chunk.content.endswith("```")
+        assert count_tokens(chunk.content) <= 512 + 20
+
+
+def test_table_is_isolated_and_repeats_header():
+    rows = "\n".join(f"| 项目{i} | {i} |" for i in range(150))
+    table = "| 名称 | 数量 |\n| --- | --- |\n" + rows
+    text = f"# 标题\n\n表格前的说明。\n\n{table}\n\n表格后的说明。"
+    chunks = split_markdown(text, "doc", "标题")
+    table_chunks = [c for c in chunks if "|---" in c.content.replace(" ", "")]
+    assert len(table_chunks) >= 2
+    for chunk in table_chunks:
+        assert chunk.content.splitlines()[0].strip() == "| 名称 | 数量 |"
+        assert "|---" in chunk.content.replace(" ", "")
+        assert "表格前的说明。" not in chunk.content
+        assert "表格后的说明。" not in chunk.content
+
+
+def test_heading_hierarchy_preserved():
+    chunks = split_markdown("# 总\n\n## 第 1 页\n\n### 小节\n\n内容。", "doc", "总")
+    assert chunks
+    assert "第 1 页" in chunks[0].heading
+    assert "小节" in chunks[0].heading
+
+
+def test_chunker_hash_changes_with_params():
+    assert chunker_hash("x", 512, 80) != chunker_hash("x", 256, 80)
+    assert chunker_hash("x", 512, 80) != chunker_hash("y", 512, 80)
