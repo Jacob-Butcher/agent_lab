@@ -43,7 +43,9 @@ _SENTENCE_END_RE = re.compile(
 _CLAUSE_DELIMS = ("，", ",", "：", ":", "、")
 _SAFE_DELIMS = ("/", ".", "_", "-")
 # 列表项行需要保留换行边界；其余单换行视为 PDF/排版产生的软换行。
-_LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+_LIST_LINE_RE = re.compile(
+    r"^\s*(?:[-*+]\s+|\d+[.)]\s+|[•·◦▪▫‣●○■□]\s*)"
+)
 # 「第 N 页 / 幻灯片 N」页标记行：用于把跨页句子从上一页搬到下一页。
 _PAGE_MARKER_SPLIT = re.compile(
     r"(?m)(^##\s+(?:第\s*\d+\s*页|幻灯片\s*\d+)\s*$)"
@@ -189,6 +191,12 @@ def _split_trailing_incomplete(
     """
     if not content.strip() or _ends_with_terminal(content):
         return content, ""
+    lines = content.split("\n")
+    prose_index = _find_prose_line(lines, placeholder_re)
+    prose = lines[prose_index:] if prose_index is not None else []
+    # 列表页整体保留：不把列表的一部分搬到下一页，也不因列表后的句子拆散它。
+    if _has_list_line(prose):
+        return content, ""
     last_end: int | None = None
     for match in re.finditer(r"[。！？!?；;][”’」』）)]*|\.(?=\s|$)", content):
         last_end = match.end()
@@ -198,21 +206,15 @@ def _split_trailing_incomplete(
             return content, ""
         if placeholder_re.search(carry) or re.search(r"(?m)^#{1,6}\s+", carry):
             return content, ""
-        if _has_list_line(carry.split("\n")):
-            return content, ""
         return content[:last_end], carry
 
-    # 整页没有句末标点：仅在续句链中或下一页不像独立幻灯片时，整体留到下一页。
-    if not has_pending and not allow_initiate:
-        return content, ""
+    # 整页没有句末标点：仅在续句链中，或下一页没有标题且正文是单行时，才新起续句。
+    if not has_pending:
+        if not allow_initiate or len([line for line in prose if line.strip()]) > 1:
+            return content, ""
     if placeholder_re.search(content):
         return content, ""
-    lines = content.split("\n")
-    prose_index = _find_prose_line(lines, placeholder_re)
     if prose_index is None:
-        return content, ""
-    prose = lines[prose_index:]
-    if _has_list_line(prose):
         return content, ""
     carry = "\n".join(prose).strip()
     if not carry or count_tokens(carry) > chunk_size:

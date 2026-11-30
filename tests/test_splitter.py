@@ -256,6 +256,48 @@ def test_self_contained_phrase_slide_is_not_moved():
     )
 
 
+def test_numbered_list_is_not_split_across_pages():
+    text = (
+        "# 文档\n\n"
+        "## 第 1 页\n\n1. 项目一\n2. 项目二\n3. 项目三\n\n"
+        "## 第 2 页\n\n正文。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    page1 = [chunk for chunk in chunks if "第 1 页" in chunk.heading]
+    page2 = [chunk for chunk in chunks if "第 2 页" in chunk.heading]
+    assert page1 and page2
+    assert "项目三" in page1[0].content
+    assert "项目三" not in page2[0].content
+
+
+def test_glyph_bullet_list_is_not_moved_across_pages():
+    text = (
+        "# 文档\n\n"
+        "## 第 1 页\n\n• 项目一\n• 项目二\n\n"
+        "## 第 2 页\n\n正文。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    page1 = [chunk for chunk in chunks if "第 1 页" in chunk.heading]
+    page2 = [chunk for chunk in chunks if "第 2 页" in chunk.heading]
+    assert page1 and page2
+    assert "项目一" in page1[0].content and "项目二" in page1[0].content
+    assert "项目一" not in page2[0].content
+
+
+def test_titleless_multiline_pages_are_not_collapsed():
+    text = (
+        "# 文档\n\n"
+        "## 幻灯片 1\n\n背景介绍一\n背景介绍二\n\n"
+        "## 幻灯片 2\n\n步骤一\n步骤二"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    page1 = [chunk for chunk in chunks if "幻灯片 1" in chunk.heading]
+    page2 = [chunk for chunk in chunks if "幻灯片 2" in chunk.heading]
+    assert page1 and page2
+    assert "背景介绍一" in page1[0].content
+    assert "背景介绍一" not in page2[0].content
+
+
 def test_trailing_list_is_not_moved_across_pages():
     text = (
         "# 文档\n\n"
