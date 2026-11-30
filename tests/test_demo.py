@@ -19,5 +19,9 @@ async def test_index_page_is_served():
         assert response.status_code == 200
         assert "Java 专家" in response.text
         assert 'href="/admin"' in response.text
+        assert "参考来源" in response.text
+        assert 'id="source-modal"' in response.text
+        assert "openSource" in response.text
+        assert "innerHTML" not in response.text
     finally:
         await services.close()

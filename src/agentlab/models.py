@@ -55,11 +55,12 @@ class Retrieved:
     score: float
 
     def to_citation(self) -> dict:
-        """转换为接口返回的引用结构（正文截断前 200 字）。"""
+        """转换为接口返回的引用结构；snippet 供预览，content 供前端展开详情。"""
         return {
             "doc_id": self.doc_id,
             "chunk_index": self.chunk_index,
             "title": self.title,
             "heading": self.heading,
             "snippet": self.content[:200],
+            "content": self.content,
         }

@@ -16,6 +16,7 @@ async def test_replace_and_search():
     assert rows[0].doc_id == "d1"
     assert rows[0].score == pytest.approx(1.0)
     assert rows[0].to_citation()["doc_id"] == "d1"
+    assert rows[0].to_citation()["content"] == rows[0].content
 
 
 async def test_replace_removes_old_chunks():

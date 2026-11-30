@@ -24,9 +24,41 @@
     .msg { max-width: 82%; padding: 10px 14px; border-radius: 12px; line-height: 1.6; white-space: pre-wrap; }
     .user { align-self: flex-end; background: #2563eb; color: #fff; }
     .assistant { align-self: flex-start; background: #fff; border: 1px solid #e6e8eb; }
-    .citations { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
-    .citation { font-size: 12px; color: #4b5563; background: #f3f4f6; border-radius: 8px; padding: 8px 10px; }
-    .citation b { color: #111827; }
+    .sources { margin-top: 10px; font-size: 12px; white-space: normal; }
+    .sources summary { cursor: pointer; color: #2563eb; user-select: none; }
+    .sources[open] summary { margin-bottom: 6px; }
+    .source-list { display: flex; flex-direction: column; gap: 6px; }
+    .source-item {
+      width: 100%; text-align: left; background: #f3f4f6; color: #4b5563;
+      border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px;
+      font-size: 12px; line-height: 1.5; cursor: pointer; white-space: normal;
+    }
+    .source-item:hover { background: #eef2ff; }
+    .source-item b { display: block; color: #111827; margin-bottom: 2px; }
+    .source-item span { color: #6b7280; }
+    .hidden { display: none !important; }
+    .modal {
+      position: fixed; inset: 0; z-index: 100; padding: 16px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(17, 24, 39, 0.45);
+    }
+    .modal-panel {
+      width: min(760px, 100%); max-height: 80vh; display: flex; flex-direction: column;
+      background: #fff; color: #1f2329; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 14px 16px; border-bottom: 1px solid #e6e8eb;
+    }
+    .modal-head h2 { margin: 0; font-size: 15px; }
+    .modal-head button { padding: 6px 12px; font-size: 13px; background: #f3f4f6; color: #374151; }
+    .modal-meta { padding: 8px 16px 0; color: #6b7280; font-size: 12px; }
+    .modal-content {
+      margin: 10px 16px 16px; padding: 12px; overflow: auto; white-space: pre-wrap;
+      word-break: break-word; font-family: ui-monospace, Menlo, monospace;
+      font-size: 12px; line-height: 1.6; color: #1f2329;
+      background: #f9fafb; border: 1px solid #e6e8eb; border-radius: 8px;
+    }
     form { display: flex; gap: 10px; padding: 16px 20px; background: #fff; border-top: 1px solid #e6e8eb; }
     textarea {
       flex: 1; resize: none; height: 48px; padding: 12px; border: 1px solid #d1d5db;
@@ -52,6 +84,16 @@
       <button id="send" type="submit">发送</button>
     </form>
     <div class="hint">Enter 发送，Shift+Enter 换行</div>
+  </div>
+  <div id="source-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="source-title">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h2 id="source-title"></h2>
+        <button type="button" id="source-close">关闭</button>
+      </div>
+      <div class="modal-meta" id="source-meta"></div>
+      <pre class="modal-content" id="source-content"></pre>
+    </div>
   </div>
   <script>
     const messagesEl = document.getElementById("messages");
@@ -88,9 +130,14 @@
       textEl.textContent = text;
       el.appendChild(textEl);
       if (role === "assistant") {
-        const citations = document.createElement("div");
-        citations.className = "citations";
-        el.appendChild(citations);
+        const sources = document.createElement("details");
+        sources.className = "sources hidden";
+        const summary = document.createElement("summary");
+        summary.textContent = "参考来源";
+        const list = document.createElement("div");
+        list.className = "source-list";
+        sources.append(summary, list);
+        el.appendChild(sources);
       }
       messagesEl.appendChild(el);
       messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -98,19 +145,44 @@
     }
 
     function renderCitations(bubble, citations) {
-      const box = bubble.querySelector(".citations");
+      const box = bubble.querySelector(".sources");
       if (!box) return;
-      box.innerHTML = "";
+      const list = box.querySelector(".source-list");
+      const summary = box.querySelector("summary");
+      list.textContent = "";
       for (const c of citations) {
-        const item = document.createElement("div");
-        item.className = "citation";
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "source-item";
         const title = document.createElement("b");
         const heading = c.heading && c.heading !== c.title ? ` / ${c.heading}` : "";
-        title.textContent = `${c.title}${heading}`;
-        item.appendChild(title);
-        item.appendChild(document.createTextNode(` — ${c.snippet}`));
-        box.appendChild(item);
+        title.textContent = `${c.title || c.doc_id}${heading}`;
+        const meta = document.createElement("span");
+        meta.textContent = `${c.doc_id}#${c.chunk_index} — ${c.snippet || ""}`;
+        item.append(title, meta);
+        item.onclick = () => openSource(c);
+        list.appendChild(item);
       }
+      summary.textContent = `参考来源 (${citations.length})`;
+      box.classList.toggle("hidden", citations.length === 0);
+    }
+
+    function openSource(citation) {
+      const modal = document.getElementById("source-modal");
+      const heading = citation.heading && citation.heading !== citation.title
+        ? ` / ${citation.heading}` : "";
+      document.getElementById("source-title").textContent =
+        `${citation.title || citation.doc_id}${heading}`;
+      document.getElementById("source-meta").textContent =
+        `${citation.doc_id}#${citation.chunk_index}`;
+      document.getElementById("source-content").textContent =
+        citation.content || citation.snippet || "";
+      modal.classList.remove("hidden");
+      document.getElementById("source-close").focus();
+    }
+
+    function closeSource() {
+      document.getElementById("source-modal").classList.add("hidden");
     }
 
     async function sendMessage(message) {
@@ -185,6 +257,15 @@
         event.preventDefault();
         form.requestSubmit();
       }
+    });
+
+    const sourceModal = document.getElementById("source-modal");
+    document.getElementById("source-close").onclick = closeSource;
+    sourceModal.addEventListener("click", (event) => {
+      if (event.target === sourceModal) closeSource();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeSource();
     });
   </script>
 </body>
