@@ -88,6 +88,26 @@ def test_set_validation_and_crud(tmp_path):
     assert storage.list_sets(settings) == []
 
 
+def test_save_set_preserves_created_at_on_update(tmp_path):
+    settings = _settings(tmp_path)
+    questions = [
+        {
+            "id": "q001",
+            "question": "Q",
+            "type": "factual",
+            "relevant": [{"doc_id": "pdf-a", "page": 1}],
+            "reference_answer": "A",
+            "notes": "",
+        }
+    ]
+    first = storage.save_set(settings, "golden", questions)
+    updated = storage.save_set(
+        settings, "golden", [{**questions[0], "question": "Q2"}]
+    )
+    assert updated["created_at"] == first["created_at"]
+    assert storage.load_set(settings, "golden")["questions"][0]["question"] == "Q2"
+
+
 def test_candidates_and_reports_roundtrip(tmp_path):
     settings = _settings(tmp_path)
     storage.save_candidates(settings, "job1", [{"id": "c001"}])

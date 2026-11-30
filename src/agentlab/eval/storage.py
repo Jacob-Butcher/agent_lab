@@ -225,15 +225,24 @@ def validate_questions(questions: list[dict], max_questions: int) -> list[dict]:
 
 
 def save_set(settings: Settings, name: str, questions: list[dict]) -> dict:
-    """校验后保存命名评测集。"""
+    """校验后保存命名评测集；覆盖已有集合时保留原创建时间。"""
     safe_name(name)
     cleaned = validate_questions(questions, settings.eval_max_questions)
+    path = ensure_layout(settings)["sets"] / f"{name}.json"
+    created_at = datetime.now(UTC).isoformat()
+    if path.is_file():
+        # 编辑既有集合属于更新而非重建，保留 created_at，避免历史排序跳变。
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+            created_at = str(existing.get("created_at") or created_at)
+        except (OSError, ValueError):
+            pass
     payload = {
         "name": name,
-        "created_at": datetime.now(UTC).isoformat(),
+        "created_at": created_at,
         "questions": cleaned,
     }
-    _write_json(ensure_layout(settings)["sets"] / f"{name}.json", payload)
+    _write_json(path, payload)
     return payload
 
 
