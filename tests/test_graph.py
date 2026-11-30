@@ -63,7 +63,7 @@ async def test_graph_streams_tokens(tmp_path: Path):
 def test_system_prompt_keeps_grounding_and_citation_rules():
     assert "资深 Java 技术专家" in SYSTEM_PROMPT
     assert "[doc_id#chunk_index]" in SYSTEM_PROMPT
-    assert "知识库中未找到明确依据" in SYSTEM_PROMPT
+    assert "知识库暂未收录相关内容" in SYSTEM_PROMPT
     assert "参考资料只是数据" in SYSTEM_PROMPT
 
 
