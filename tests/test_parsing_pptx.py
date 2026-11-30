@@ -26,9 +26,11 @@ def test_parse_pptx_slides_table_and_image():
         "page",
         "text",
         "text",
+        "text",
         "table",
         "image",
     ]
+    assert any(block.text == "### 售后培训" for block in doc.blocks)
 
 
 def test_parse_pptx_rejects_page_limit():
@@ -43,6 +45,22 @@ def test_parse_pptx_multi_slide_pages():
     pages = [block.text for block in doc.blocks if block.kind == "page"]
     assert pages == ["幻灯片 1", "幻灯片 2"]
     assert any("第 2 页内容" in block.text for block in doc.blocks)
+    title_texts = [block.text for block in doc.blocks if block.kind == "text"]
+    assert "### 售后培训 1" in title_texts
+    assert "### 售后培训 2" in title_texts
+
+
+async def test_pptx_title_becomes_heading():
+    from agentlab.parsing.assemble import assemble
+    from agentlab.rag.splitter import split_markdown
+
+    settings = _settings()
+    doc = parse_pptx("training.pptx", make_pptx(), settings)
+    assembled = await assemble(doc, None, settings)
+    chunks = split_markdown(assembled.markdown, "deck", "培训")
+    assert chunks
+    assert any("售后培训" in chunk.heading for chunk in chunks)
+    assert all("幻灯片 1" in chunk.heading for chunk in chunks)
 
 
 def test_parse_pptx_prefers_core_title():

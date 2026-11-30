@@ -27,6 +27,13 @@ def parse_pptx(filename: str, data: bytes, settings: Settings) -> ParsedDocument
             raise ParseError(f"幻灯片数量超过 {settings.max_doc_pages} 页限制", 413)
         blocks: list[Block] = []
         for number, slide in enumerate(slides, 1):
+            # 先取幻灯片标题：标题既是层级标题，也仍作为正文内容保留在 slide_blocks 里。
+            title_shape = slide.shapes.title
+            slide_title = ""
+            if title_shape is not None and title_shape.has_text_frame:
+                slide_title = (
+                    clean_text(title_shape.text_frame.text).split("\n", 1)[0].strip()[:120]
+                )
             slide_blocks: list[Block] = []
             # Top-level shapes only; grouped shapes (GROUP) are a known P1 limitation.
             for shape in slide.shapes:
@@ -59,7 +66,14 @@ def parse_pptx(filename: str, data: bytes, settings: Settings) -> ParsedDocument
                             Block("image", image=image.blob, image_ext=image.ext)
                         )
             if slide_blocks:
+                # 页码行保持纯「幻灯片 N」：评测存储用正则按该行切分页面，
+                # 要求行尾紧跟页码。标题另起一行用 `###` 表示层级，供切块器
+                # 拼进 heading（如「幻灯片 3 / GC 调优」），二者互不干扰。
                 blocks.append(Block("page", text=f"幻灯片 {number}"))
+                if slide_title:
+                    blocks.append(Block("text", text=f"### {slide_title}"))
+                # 标题形状的正文块仍保留在 slide_blocks 中，重复出现是有意为之：
+                # 标题需要同时作为层级标记与可检索正文。
                 blocks.extend(slide_blocks)
         if not blocks:
             raise ParseError("未提取到内容")

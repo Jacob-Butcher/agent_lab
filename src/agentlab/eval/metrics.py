@@ -1,20 +1,12 @@
 """检索评测指标：解析标题页码、判断相关性，并计算 recall / MRR / nDCG。"""
 
 import math
-import re
 from typing import Any
 
 from agentlab.models import Retrieved
+from agentlab.rag.pages import page_from_heading
 
-PAGE_RE = re.compile(r"(?:第\s*(\d+)\s*页|幻灯片\s*(\d+))")
 NEGATIVE_TYPES = {"negative", "distractor"}
-
-
-def page_from_heading(heading: str) -> int | None:
-    match = PAGE_RE.search(heading or "")
-    if not match:
-        return None
-    return int(match.group(1) or match.group(2))
 
 
 def is_relevant(row: Retrieved, relevant: list[dict]) -> bool:
