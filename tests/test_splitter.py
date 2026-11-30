@@ -156,6 +156,19 @@ def test_english_periods_split_sentences_and_keep_identifiers():
     assert "spring.transaction" in short[0].content
 
 
+def test_pdf_style_soft_wraps_are_merged_before_splitting():
+    text = (
+        "# 标题\n\n## 第 1 页\n\n"
+        "这是一段被 PDF 硬换行切开的\n"
+        "完整句子，仍然属于同一段。\n"
+        "第三行继续说明同一件事。"
+    )
+    chunks = split_markdown(text, "doc", "标题")
+    assert len(chunks) == 1
+    assert "硬换行切开的 完整句子" in chunks[0].content
+    assert chunks[0].content.endswith("。")
+
+
 def test_early_clause_does_not_create_tiny_fragments():
     text = "# 标题\n\n" + "开始，" + "很长句子" * 400 + "。"
     chunks = split_markdown(text, "doc", "标题")

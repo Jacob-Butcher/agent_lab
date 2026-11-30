@@ -19,7 +19,7 @@ from agentlab.models import Chunk
 
 DEFAULT_CHUNK_SIZE = 512
 DEFAULT_CHUNK_OVERLAP = 80
-CHUNKER_VERSION = "sentence-v2"
+CHUNKER_VERSION = "sentence-v3"
 
 # 近似 token 计量：CJK/全角标点 1 个，ASCII 字母数字下划线串约 4 字符 1 个，其他非空白符号 1 个
 _TOKEN_RE = re.compile(r"[㐀-鿿＀-￯]|[A-Za-z0-9_]+|\S")
@@ -37,6 +37,8 @@ _TABLE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*(?:\n[ \t]*\|.*\|[ \t]*)+$", re.MULT
 _SENTENCE_END_RE = re.compile(r"[。！？；;]|[!?](?=\s|$)|\.(?=\s|$)|\n")
 _CLAUSE_DELIMS = ("，", ",", "：", ":", "、")
 _SAFE_DELIMS = ("/", ".", "_", "-")
+# 列表项行需要保留换行边界；其余单换行视为 PDF/排版产生的软换行。
+_LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 
 
 def _token_cost(piece: str) -> int:
@@ -204,21 +206,48 @@ def _sentences(text: str):
         yield tail
 
 
+def _merge_soft_wraps(paragraph: str) -> str:
+    """合并段落内的单换行（PDF 硬换行），但保留列表项各自的换行边界。
+
+    PDF/PPT 抽取常按视觉行插入 ``\\n``，若直接当句子边界会把完整句子切开。
+    这里先把同一段中的软换行替换为空格，再交给句子标点切分。
+    """
+    merged: list[str] = []
+    for line in paragraph.split("\n"):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if merged and not _LIST_LINE_RE.match(stripped):
+            merged[-1] = f"{merged[-1]} {stripped}"
+        else:
+            merged.append(stripped)
+    return "\n".join(merged)
+
+
+def _prose_segments(text: str):
+    """按空行分段并合并段内软换行，产出可用于句子切分的段落。"""
+    for paragraph in re.split(r"\n\s*\n", text):
+        merged = _merge_soft_wraps(paragraph)
+        if merged.strip():
+            yield merged
+
+
 def _text_atoms(text: str, chunk_size: int) -> list[_Atom]:
     """把一段正文切成句子原子；超长句子再走降级切分。"""
     atoms: list[_Atom] = []
-    for raw in _sentences(text):
-        sentence = raw.strip()
-        if not sentence or not _has_content(sentence):
-            continue
-        tokens = count_tokens(sentence)
-        if tokens <= chunk_size:
-            atoms.append(_Atom("text", sentence, tokens))
-            continue
-        for part in _split_oversized(sentence, chunk_size):
-            part = part.strip()
-            if part and _has_content(part):
-                atoms.append(_Atom("text", part, count_tokens(part)))
+    for paragraph in _prose_segments(text):
+        for raw in _sentences(paragraph):
+            sentence = raw.strip()
+            if not sentence or not _has_content(sentence):
+                continue
+            tokens = count_tokens(sentence)
+            if tokens <= chunk_size:
+                atoms.append(_Atom("text", sentence, tokens))
+                continue
+            for part in _split_oversized(sentence, chunk_size):
+                part = part.strip()
+                if part and _has_content(part):
+                    atoms.append(_Atom("text", part, count_tokens(part)))
     return atoms
 
 
