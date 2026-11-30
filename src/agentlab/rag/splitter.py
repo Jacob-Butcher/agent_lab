@@ -19,7 +19,7 @@ from agentlab.models import Chunk
 
 DEFAULT_CHUNK_SIZE = 512
 DEFAULT_CHUNK_OVERLAP = 80
-CHUNKER_VERSION = "sentence-v3"
+CHUNKER_VERSION = "sentence-v4"
 
 # 近似 token 计量：CJK/全角标点 1 个，ASCII 字母数字下划线串约 4 字符 1 个，其他非空白符号 1 个
 _TOKEN_RE = re.compile(r"[㐀-鿿＀-￯]|[A-Za-z0-9_]+|\S")
@@ -34,11 +34,22 @@ _FENCE_RE = re.compile(
 _TABLE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*(?:\n[ \t]*\|.*\|[ \t]*)+$", re.MULTILINE)
 # 句子边界：中文句末标点总是断开；英文 ! ? . 仅在空白/结尾前断开，
 # 避免把 spring.transaction、3.14、URL 中点号当成句末。
-_SENTENCE_END_RE = re.compile(r"[。！？；;]|[!?](?=\s|$)|\.(?=\s|$)|\n")
+_SENTENCE_END_RE = re.compile(
+    r"[。！？；;][”’」』）)】]*"
+    r"|[!?][”’」』）)】]*(?=\s|$)"
+    r"|\.[”’」』）)】]*(?=\s|$)"
+    r"|\n"
+)
 _CLAUSE_DELIMS = ("，", ",", "：", ":", "、")
 _SAFE_DELIMS = ("/", ".", "_", "-")
 # 列表项行需要保留换行边界；其余单换行视为 PDF/排版产生的软换行。
 _LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+# 「第 N 页 / 幻灯片 N」页标记行：用于把跨页句子从上一页搬到下一页。
+_PAGE_MARKER_SPLIT = re.compile(
+    r"(?m)(^##\s+(?:第\s*\d+\s*页|幻灯片\s*\d+)\s*$)"
+)
+_TERMINAL_CHARS = "。！？!?；;"
+_CLOSING_CHARS = "”’」』）)]】"
 
 
 def _token_cost(piece: str) -> int:
@@ -118,6 +129,128 @@ def _collect_blocks(
     text = _FENCE_RE.sub(lambda m: replace(m, "code"), text)
     text = _TABLE_RE.sub(lambda m: replace(m, "table"), text)
     return text, blocks, placeholder_re
+
+
+def _ends_with_terminal(text: str) -> bool:
+    """判断文本是否以句末标点（可带右引号/括号）结束。"""
+    stripped = text.rstrip()
+    if not stripped:
+        return True
+    if stripped[-1] in _TERMINAL_CHARS or stripped[-1] == ".":
+        return True
+    if stripped[-1] in _CLOSING_CHARS and len(stripped) > 1:
+        return stripped[-2] in _TERMINAL_CHARS or stripped[-2] == "."
+    return False
+
+
+def _find_prose_line(
+    lines: list[str], placeholder_re: re.Pattern[str]
+) -> int | None:
+    """返回第一行真正的正文/引用行（跳过空行、标题行与代码/表格占位符）。"""
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if re.match(r"^#{1,6}\s+", stripped):
+            continue
+        if placeholder_re.fullmatch(stripped):
+            continue
+        return index
+    return None
+
+
+def _split_trailing_incomplete(
+    content: str, placeholder_re: re.Pattern[str], chunk_size: int
+) -> tuple[str, str]:
+    """把页尾不完整的句子从 content 中切出，供搬运到下一页。
+
+    优先在最后一个句末标点处切；若整页没有任何句末标点，则把标题/块之后的
+    整段正文作为待续内容，保证 3 页以上或空页时续句链不中断。包含代码/表格
+    占位符或残缺部分超过一个块大小时不搬，避免破坏块结构与页码归属。
+    """
+    if not content.strip() or _ends_with_terminal(content):
+        return content, ""
+    last_end: int | None = None
+    for match in re.finditer(r"[。！？!?；;][”’」』）)]*|\.(?=\s|$)", content):
+        last_end = match.end()
+    if last_end is not None:
+        carry = content[last_end:]
+        if not carry.strip() or count_tokens(carry) > chunk_size:
+            return content, ""
+        if placeholder_re.search(carry) or re.search(r"(?m)^#{1,6}\s+", carry):
+            return content, ""
+        return content[:last_end], carry
+
+    # 整页没有句末标点：把标题/块之后的正文整体留到下一页继续。
+    if placeholder_re.search(content):
+        return content, ""
+    lines = content.split("\n")
+    prose_index = _find_prose_line(lines, placeholder_re)
+    if prose_index is None:
+        return content, ""
+    carry = "\n".join(lines[prose_index:]).strip()
+    if not carry or count_tokens(carry) > chunk_size:
+        return content, ""
+    if re.search(r"(?m)^#{1,6}\s+", carry):
+        return content, ""
+    return "\n".join(lines[:prose_index]), carry
+
+
+def _inject_carry(
+    content: str, carry: str, placeholder_re: re.Pattern[str]
+) -> str:
+    """把上一页的残缺句子插到本页第一条正文前。
+
+    跳过页标题与开头的表格/代码占位符，确保续句紧邻本页的后续正文；若本页
+    没有正文（空页或只有块），则不改动，由调用方继续向下一页传递。
+    """
+    lines = content.split("\n")
+    index = _find_prose_line(lines, placeholder_re)
+    if index is None:
+        return content
+    lines.insert(index, carry.strip())
+    return "\n".join(lines)
+
+
+def _carry_page_breaks(
+    text: str, placeholder_re: re.Pattern[str], chunk_size: int
+) -> str:
+    """把跨页句子的「前半句」搬到下一页开头，避免生成半句分块。
+
+    PDF/PPT 的每页文本在 Markdown 中由 ``## 第 N 页`` / ``## 幻灯片 N`` 标记。
+    若上一页最后一个句子没有句末标点，就把该残缺句移到下一页正文前，使完整
+    句子落在同一页内再切块。只处理页标记之间的正文，不跨普通标题。
+    """
+    parts = _PAGE_MARKER_SPLIT.split(text)
+    if len(parts) < 3:
+        return text
+    result = [parts[0]]
+    carry = ""
+    for index in range(1, len(parts), 2):
+        header = parts[index]
+        content = parts[index + 1]
+        is_last = index + 2 >= len(parts)
+        if carry:
+            if _find_prose_line(content.split("\n"), placeholder_re) is not None:
+                content = _inject_carry(content, carry, placeholder_re)
+                carry = ""
+            elif is_last:
+                # 文档最后一页只有块/空页：至少把待续内容保留下来，避免丢失。
+                content = content.rstrip() + "\n" + carry.strip() + "\n"
+                carry = ""
+            # 非最后一页且本页没有正文：继续把 carry 传给下一页。
+        if (
+            not is_last
+            and _find_prose_line(content.split("\n"), placeholder_re) is not None
+        ):
+            content, new_carry = _split_trailing_incomplete(
+                content, placeholder_re, chunk_size
+            )
+            # 本页没有正文时不改动 carry，保证空页/纯块页不打断续句链。
+            carry = new_carry if new_carry else carry
+        # 页标记必须独占一行，否则 MarkdownHeaderTextSplitter 不会识别。
+        result.append("\n" + header + "\n" + content.lstrip("\n"))
+    return "".join(result)
 
 
 def _window_end(text: str, limit: int, start: int = 0) -> int:
@@ -404,6 +537,7 @@ def split_markdown(
     """
     text = _normalize_newlines(text)
     protected, blocks, placeholder_re = _collect_blocks(text, secrets.token_hex(8))
+    protected = _carry_page_breaks(protected, placeholder_re, chunk_size)
     header_splitter = MarkdownHeaderTextSplitter(
         headers_to_split_on=[("#", "h1"), ("##", "h2"), ("###", "h3")]
     )

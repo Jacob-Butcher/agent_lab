@@ -156,6 +156,95 @@ def test_english_periods_split_sentences_and_keep_identifiers():
     assert "spring.transaction" in short[0].content
 
 
+def test_cross_page_sentence_is_moved_to_next_page():
+    text = (
+        "# 文档\n\n"
+        "## 第 1 页\n\n"
+        "第一页完整句子。\n"
+        "这是跨页句子的前半\n\n"
+        "## 第 2 页\n\n"
+        "后半句话在第二页继续。\n\n"
+        "第二页其他内容。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    assert not any(chunk.content.rstrip().endswith("前半") for chunk in chunks)
+    combined = "\n".join(chunk.content for chunk in chunks)
+    assert "这是跨页句子的前半 后半句话在第二页继续。" in combined
+    matching = [
+        chunk for chunk in chunks if "跨页句子的前半" in chunk.content
+    ]
+    assert matching and "第 2 页" in matching[0].heading
+
+
+def test_cross_page_sentence_joins_after_leading_table():
+    text = (
+        "# 文档\n\n"
+        "## 幻灯片 1\n\n### 第一张\n\n第一页。跨页前半\n\n"
+        "## 幻灯片 2\n\n### 第二张\n\n"
+        "| a | b |\n| --- | --- |\n| 1 | 2 |\n\n"
+        "后半句继续。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    assert not any(chunk.content.strip() == "跨页前半" for chunk in chunks)
+    assert any(
+        "跨页前半" in chunk.content and "后半句继续。" in chunk.content
+        for chunk in chunks
+    )
+    table_chunks = [chunk for chunk in chunks if "| a | b |" in chunk.content]
+    assert table_chunks
+    assert all("跨页前半" not in chunk.content for chunk in table_chunks)
+
+
+def test_cross_page_sentence_chain_across_three_pages():
+    text = (
+        "# 文档\n\n"
+        "## 第 1 页\n\n第一张幻灯片内容未完\n\n"
+        "## 第 2 页\n\n第二张幻灯片继续未完\n\n"
+        "## 第 3 页\n\n结束。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    assert not any(chunk.content.rstrip().endswith("未完") for chunk in chunks)
+    combined = "\n".join(chunk.content for chunk in chunks)
+    assert "第一张幻灯片内容未完 第二张幻灯片继续未完 结束。" in combined
+
+
+def test_cross_page_sentence_skips_empty_page():
+    text = (
+        "# 文档\n\n"
+        "## 第 1 页\n\n第一页结束。跨页前半\n\n"
+        "## 第 2 页\n\n"
+        "## 第 3 页\n\n后半句话在第三页继续。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    assert not any(chunk.content.rstrip().endswith("前半") for chunk in chunks)
+    matching = [chunk for chunk in chunks if "跨页前半" in chunk.content]
+    assert matching
+    assert "后半句话在第三页继续。" in matching[0].content
+    assert "第 3 页" in matching[0].heading
+
+
+def test_closing_quote_stays_with_sentence():
+    chunks = split_markdown(
+        "# 标题\n\n他说：“完成。”然后下一句。", "doc", "标题"
+    )
+    assert any("完成。”" in chunk.content for chunk in chunks)
+    assert all(chunk.content.strip() != "”" for chunk in chunks)
+
+
+def test_complete_pages_are_not_merged():
+    text = (
+        "# 文档\n\n"
+        "## 第 1 页\n\n第一页完整内容。\n\n"
+        "## 第 2 页\n\n第二页完整内容。"
+    )
+    chunks = split_markdown(text, "doc", "文档")
+    page1 = [c for c in chunks if "第 1 页" in c.heading]
+    page2 = [c for c in chunks if "第 2 页" in c.heading]
+    assert page1 and page2
+    assert all("第二页" not in c.content for c in page1)
+    assert all("第一页" not in c.content for c in page2)
+
+
 def test_pdf_style_soft_wraps_are_merged_before_splitting():
     text = (
         "# 标题\n\n## 第 1 页\n\n"
