@@ -61,5 +61,24 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # Java 智能客服：Spring Boot + LangChain4j，检索走上面的 MCP 服务。
+  java-agent:
+    build: ./java-agent
+    env_file: .env
+    environment:
+      AGENTLAB_MCP_URL: http://mcp:8082/mcp
+      SERVER_PORT: "8090"
+    ports:
+      - "8090:8090"
+    depends_on:
+      mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
 volumes:
   pgdata:

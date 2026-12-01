@@ -23,6 +23,7 @@
 | `src/agentlab/eval/` | 评测集存储、生成、任务、指标、评审与编排 |
 | `src/agentlab/bootstrap.py` / `services.py` | 运行时装配与依赖注入 |
 | `src/agentlab/mcp_server.py` | 独立 MCP 服务：知识库检索/问答/文档查询（只读） |
+| `java-agent/` | Java 智能客服：Spring Boot + LangChain4j，检索走 MCP |
 | `src/agentlab/config.py` | 配置项与校验 |
 
 ## 本地开发（无 Docker、无外部服务）
@@ -170,6 +171,39 @@ claude mcp add --transport http agentlab-kb \
 - 两个进程通过共享 PostgreSQL 看到同一份向量数据；主应用上传文档后，MCP 进程会在下一次检索调用时比对文档哈希并重建内存 BM25。若使用 `MODEL_PROVIDER=mock` 或 `STORE_BACKEND=memory`，每个进程的内存库相互独立，MCP 看不到主应用的上传。
 - 问答是单次大模型调用，耗时可能数十秒；`MCP_TOOL_TIMEOUT_SECONDS`（默认 180 秒）控制工具超时，反代与客户端超时需不小于该值。
 
+## Java 智能客服（Spring Boot + LangChain4j）
+
+`java-agent/` 是独立的 Java 21 + Spring Boot 3 + Maven 服务：检索通过 MCP 复用本仓库知识库，Java 侧负责客服提示词、多轮记忆与 SSE 流式输出。
+
+- 页面：`http://<服务器>:8090`
+- 接口：
+  - `POST /api/chat`（SSE，body `{"sessionId":"...","message":"..."}`，事件 `meta` / `citation` / `token` / `done` / `error`）
+  - `GET /api/sessions/{sessionId}/messages`
+  - `GET /health`
+- 必需环境变量：`DASHSCOPE_API_KEY`、`ADMIN_TOKEN`；`AGENTLAB_MCP_URL` 默认 `http://127.0.0.1:8082/mcp`。
+
+本地运行（先启动 MCP：`docker compose up -d mcp` 或本地 uvicorn）：
+
+```bash
+cd java-agent
+DASHSCOPE_API_KEY=... ADMIN_TOKEN=... mvn spring-boot:run
+```
+
+打开 http://localhost:8090 。只跑单元测试：`mvn test`（真实 MCP 联调用 `AGENTLAB_MCP_URL` + `ADMIN_TOKEN` 触发 `LiveMcpSmokeTest`）。
+
+Docker：
+
+```bash
+docker compose up -d --build java-agent   # 会自动依赖 mcp
+```
+
+说明：
+
+- 每个 session 的最近 20 条消息保存在 Java 进程内存中，重启即失效；同一 session 的并发请求会返回 busy 错误。
+- 检索使用 MCP `search_knowledge_base`；无命中时直接回复「知识库暂未收录相关内容」，不调用大模型。
+- 记忆为单进程内存，多副本部署需要粘性会话或改用 Redis `ChatMemoryStore`。
+- Java 服务持有 `ADMIN_TOKEN`，等同完整知识库读权限，建议只在可信内网暴露 8090；聊天接口本身无登录鉴权，公网部署需在反代层加访问控制与限流。
+
 ## 检索链路
 
 检索流水线：查询扩展（LLM，可关）→ 向量检索（pgvector）与 BM25（jieba 分词）双路召回 → 加权 RRF 融合 → gte-rerank 重排（可关）。
@@ -228,6 +262,8 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `MAX_HISTORY_MESSAGES` | 传给模型的最近消息数 |
 | `ADMIN_TOKEN` | 知识库管理页与 MCP 服务令牌，留空则禁用管理接口 / MCP（503） |
 | `MCP_TOOL_TIMEOUT_SECONDS` | MCP 单次工具调用超时（秒），默认 `180` |
+| `JAVA_AGENT_TOP_K` / `JAVA_AGENT_MAX_HISTORY` | Java 客服检索条数（默认 `5`）/ 会话保留消息数（默认 `20`） |
+| `JAVA_AGENT_LLM_TIMEOUT` / `JAVA_AGENT_MCP_TIMEOUT` | Java 客服的大模型 / MCP 超时秒数（默认 `120` / `60`） |
 | `UPLOAD_DIR` | 上传文档目录（自带 compose 下须为 `data/uploads`） |
 | `MAX_UPLOAD_BYTES` | 单次上传/编辑的最大字节数，默认 50MB |
 | `MAX_DOC_PAGES` | PDF 页数 / PPT 幻灯片数上限，默认 100 |

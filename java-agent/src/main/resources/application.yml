@@ -1,0 +1,29 @@
+server:
+  port: ${SERVER_PORT:8090}
+
+spring:
+  application:
+    name: java-customer-service
+  threads:
+    virtual:
+      enabled: true
+
+agentlab:
+  llm:
+    base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    api-key: ${DASHSCOPE_API_KEY:}
+    model: ${CHAT_MODEL:qwen-plus}
+    timeout-seconds: ${JAVA_AGENT_LLM_TIMEOUT:120}
+  mcp:
+    url: ${AGENTLAB_MCP_URL:http://127.0.0.1:8082/mcp}
+    token: ${ADMIN_TOKEN:}
+    timeout-seconds: ${JAVA_AGENT_MCP_TIMEOUT:60}
+  chat:
+    top-k: ${JAVA_AGENT_TOP_K:5}
+    max-history-messages: ${JAVA_AGENT_MAX_HISTORY:20}
+    max-message-chars: 2000
+    request-timeout-seconds: 300
+
+logging:
+  level:
+    com.agentlab.customerservice: INFO
