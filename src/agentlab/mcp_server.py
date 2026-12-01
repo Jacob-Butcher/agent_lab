@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 EMPTY_ANSWER = "知识库暂未收录相关内容"
 FAILED_ANSWER = "本次未能生成有效回答，请稍后重试"
+READ_ONLY = {"readOnlyHint": True}
 
 
 def _token_from_headers(headers: Headers) -> str:
@@ -128,9 +129,19 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
             "ask_knowledge_base 基于资料生成回答；"
             "list_documents / get_document 查看文档列表与正文。"
         ),
+        # 未预期的异常统一屏蔽细节，业务错误用 ToolError 显式返回。
+        mask_error_details=True,
     )
 
-    @mcp.tool
+    def tool(fn: Any) -> Any:
+        """统一附加只读标记与超时，避免每个工具重复声明。"""
+        return mcp.tool(
+            fn,
+            annotations=READ_ONLY,
+            timeout=settings.mcp_tool_timeout_seconds,
+        )
+
+    @tool
     async def search_knowledge_base(
         query: str,
         top_k: int | None = None,
@@ -165,7 +176,7 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
             ],
         }
 
-    @mcp.tool
+    @tool
     async def ask_knowledge_base(
         question: str,
         top_k: int | None = None,
@@ -186,7 +197,12 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
         except KbError as exc:
             raise ToolError(exc.detail) from exc
         if not result.chunks:
-            return {"answer": EMPTY_ANSWER, "citations": [], "mode": result.mode}
+            return {
+                "answer": EMPTY_ANSWER,
+                "citations": [],
+                "mode": result.mode,
+                "expanded_queries": result.expanded_queries,
+            }
         try:
             answer = await answer_question(
                 services.chat, question, result.chunks, context=result.context
@@ -198,9 +214,10 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
             "answer": answer or FAILED_ANSWER,
             "citations": result.citations,
             "mode": result.mode,
+            "expanded_queries": result.expanded_queries,
         }
 
-    @mcp.tool
+    @tool
     async def list_documents() -> dict[str, Any]:
         """列出知识库中的全部文档（doc_id、标题、片段数、来源与更新时间）。"""
         services = state.require_services()
@@ -210,18 +227,34 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
             raise ToolError(exc.detail) from exc
         return {"documents": documents}
 
-    @mcp.tool
-    async def get_document(doc_id: str) -> dict[str, Any]:
-        """按 doc_id 获取文档标题、来源和完整 Markdown 正文。
+    @tool
+    async def get_document(
+        doc_id: str, max_chars: int | None = None
+    ) -> dict[str, Any]:
+        """按 doc_id 获取文档标题、来源和 Markdown 正文。
 
         Args:
             doc_id: 文档标识，可先用 list_documents 查询。
+            max_chars: 可选正文截断长度（字符）；超大文档建议传入以避免
+                超出 MCP 客户端消息上限，截断时会返回 truncated/total_chars。
         """
         services = state.require_services()
         try:
-            return await services.kb.get_doc(doc_id)
+            doc = await services.kb.get_doc(doc_id)
         except KbError as exc:
             raise ToolError(exc.detail) from exc
+        if max_chars is not None:
+            if max_chars <= 0:
+                raise ToolError("max_chars 必须为正整数")
+            body = str(doc.get("body") or "")
+            if len(body) > max_chars:
+                doc = {
+                    **doc,
+                    "body": body[:max_chars],
+                    "truncated": True,
+                    "total_chars": len(body),
+                }
+        return doc
 
     return mcp
 

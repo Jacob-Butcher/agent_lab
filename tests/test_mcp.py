@@ -74,6 +74,23 @@ async def test_tools_search_list_and_get(tmp_path):
             doc = await client.call_tool("get_document", {"doc_id": "refund"})
             assert doc.data["title"] == "退款规则"
             assert "退款 3 到 7 个工作日到账" in doc.data["body"]
+
+            clipped = await client.call_tool(
+                "get_document", {"doc_id": "refund", "max_chars": 4}
+            )
+            assert clipped.data["body"] == doc.data["body"][:4]
+            assert clipped.data["truncated"] is True
+            assert clipped.data["total_chars"] == len(doc.data["body"])
+    finally:
+        await services.close()
+
+
+async def test_tools_are_marked_read_only(tmp_path):
+    _, services, mcp = await _mcp(tmp_path)
+    try:
+        async with Client(mcp) as client:
+            tools = await client.list_tools()
+        assert all(tool.annotations and tool.annotations.read_only_hint for tool in tools)
     finally:
         await services.close()
 
@@ -87,6 +104,7 @@ async def test_ask_returns_answer_and_citations(tmp_path):
             )
         assert result.data["answer"]
         assert result.data["citations"][0]["doc_id"] == "refund"
+        assert result.data["expanded_queries"]
     finally:
         await services.close()
 

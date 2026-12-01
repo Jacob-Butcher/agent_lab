@@ -43,14 +43,16 @@ services:
     build: .
     command: ["uvicorn", "agentlab.mcp_server:app", "--host", "0.0.0.0", "--port", "8082"]
     env_file: .env
+    environment:
+      # 只读进程不参与入库：避免与 app 并发 ingest，也无需 Redis 会话。
+      INGEST_ON_STARTUP: "false"
+      MEMORY_BACKEND: memory
     volumes:
       - ./data/uploads:/app/data/uploads
     ports:
       - "8082:8082"
     depends_on:
       db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/health', timeout=3)"]

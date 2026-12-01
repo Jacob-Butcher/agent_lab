@@ -120,7 +120,7 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 
 - `search_knowledge_base(query, top_k?, threshold?)`：混合检索，返回片段与 doc_id/标题/分数。
 - `ask_knowledge_base(question, top_k?, threshold?)`：基于资料生成回答并返回引用；无会话记忆。
-- `list_documents()` / `get_document(doc_id)`：查看文档列表与完整正文。
+- `list_documents()` / `get_document(doc_id, max_chars?)`：查看文档列表与正文；超大正文可传 `max_chars` 截断（返回 `truncated`/`total_chars`）。
 
 本地运行（mock，无外部依赖）：
 
@@ -149,7 +149,26 @@ claude mcp add --transport http agentlab-kb \
   --header "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
-说明：未配置 `ADMIN_TOKEN` 时 `/mcp` 返回 503，`/health` 仍可用于探活；主应用上传文档后，MCP 进程会在下一次检索调用时比对文档哈希并重建内存 BM25；问答是单次大模型调用，耗时可能数十秒，客户端需设置足够超时。
+通用客户端配置（Claude Desktop / Cursor 等）：
+
+```json
+{
+  "mcpServers": {
+    "agentlab-kb": {
+      "type": "http",
+      "url": "http://<服务器>:8082/mcp",
+      "headers": { "Authorization": "Bearer <ADMIN_TOKEN>" }
+    }
+  }
+}
+```
+
+说明：
+
+- 未配置 `ADMIN_TOKEN` 时 `/mcp` 返回 503，`/health` 仍可用于探活。
+- compose 的 `mcp` 服务强制 `INGEST_ON_STARTUP=false`、`MEMORY_BACKEND=memory`：只读进程不参与入库，避免与主应用并发 ingest，也不需要 Redis。
+- 两个进程通过共享 PostgreSQL 看到同一份向量数据；主应用上传文档后，MCP 进程会在下一次检索调用时比对文档哈希并重建内存 BM25。若使用 `MODEL_PROVIDER=mock` 或 `STORE_BACKEND=memory`，每个进程的内存库相互独立，MCP 看不到主应用的上传。
+- 问答是单次大模型调用，耗时可能数十秒；`MCP_TOOL_TIMEOUT_SECONDS`（默认 180 秒）控制工具超时，反代与客户端超时需不小于该值。
 
 ## 检索链路
 
@@ -207,7 +226,8 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `RAG_TOP_K` / `RAG_SCORE_THRESHOLD` | 检索数量与相似度阈值 |
 | `RAG_CHUNK_SIZE_TOKENS` / `RAG_CHUNK_OVERLAP_TOKENS` | 切块大小与重叠（近似 token），默认 `512` / `80` |
 | `MAX_HISTORY_MESSAGES` | 传给模型的最近消息数 |
-| `ADMIN_TOKEN` | 知识库管理页令牌，留空则禁用管理接口（503） |
+| `ADMIN_TOKEN` | 知识库管理页与 MCP 服务令牌，留空则禁用管理接口 / MCP（503） |
+| `MCP_TOOL_TIMEOUT_SECONDS` | MCP 单次工具调用超时（秒），默认 `180` |
 | `UPLOAD_DIR` | 上传文档目录（自带 compose 下须为 `data/uploads`） |
 | `MAX_UPLOAD_BYTES` | 单次上传/编辑的最大字节数，默认 50MB |
 | `MAX_DOC_PAGES` | PDF 页数 / PPT 幻灯片数上限，默认 100 |
