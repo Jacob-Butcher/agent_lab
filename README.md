@@ -22,6 +22,7 @@
 | `src/agentlab/kb/` | 知识库门面：文件层 / 文档写服务 / 门面 |
 | `src/agentlab/eval/` | 评测集存储、生成、任务、指标、评审与编排 |
 | `src/agentlab/bootstrap.py` / `services.py` | 运行时装配与依赖注入 |
+| `src/agentlab/mcp_server.py` | 独立 MCP 服务：知识库检索/问答/文档查询（只读） |
 | `src/agentlab/config.py` | 配置项与校验 |
 
 ## 本地开发（无 Docker、无外部服务）
@@ -110,6 +111,45 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 
 > 安全提示：未配置 HTTPS 时 Token 可能被网络嗅探；建议用 Caddy/Nginx 反代并启用 TLS。
 > 同时建议在反代层限制请求体大小（如 `client_max_body_size 60m`），因为上传接口在鉴权前会先解析 multipart 请求体。
+
+## MCP 服务（知识库只读）
+
+以独立 HTTP 进程运行，把知识库能力暴露给 Claude Code、Cursor 等 MCP 客户端；复用 `ADMIN_TOKEN` 鉴权，全部工具只读。
+
+工具：
+
+- `search_knowledge_base(query, top_k?, threshold?)`：混合检索，返回片段与 doc_id/标题/分数。
+- `ask_knowledge_base(question, top_k?, threshold?)`：基于资料生成回答并返回引用；无会话记忆。
+- `list_documents()` / `get_document(doc_id)`：查看文档列表与完整正文。
+
+本地运行（mock，无外部依赖）：
+
+```bash
+MODEL_PROVIDER=mock MEMORY_BACKEND=memory ADMIN_TOKEN=dev-token \
+  uv run uvicorn agentlab.mcp_server:app --port 8082
+```
+
+服务器（compose 已包含 `mcp` 服务，宿主机端口 8082）：
+
+```bash
+docker compose up -d --build
+curl -s localhost:8082/health
+```
+
+客户端地址为 `http://<服务器>:8082/mcp`，支持两种请求头：
+
+- `Authorization: Bearer <ADMIN_TOKEN>`
+- `X-Admin-Token: <ADMIN_TOKEN>`
+
+Claude Code 接入：
+
+```bash
+claude mcp add --transport http agentlab-kb \
+  http://<服务器>:8082/mcp \
+  --header "Authorization: Bearer <ADMIN_TOKEN>"
+```
+
+说明：未配置 `ADMIN_TOKEN` 时 `/mcp` 返回 503，`/health` 仍可用于探活；主应用上传文档后，MCP 进程会在下一次检索调用时比对文档哈希并重建内存 BM25；问答是单次大模型调用，耗时可能数十秒，客户端需设置足够超时。
 
 ## 检索链路
 
