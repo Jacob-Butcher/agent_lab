@@ -173,7 +173,7 @@ claude mcp add --transport http agentlab-kb \
 
 ## Java 智能客服（Spring Boot + LangChain4j）
 
-`java-agent/` 是独立的 Java 21 + Spring Boot 3 + Maven 服务：检索通过 MCP 复用本仓库知识库，Java 侧负责客服提示词、多轮记忆与 SSE 流式输出。
+`java-agent/` 是独立的 Java 21 + Spring Boot 3 + Maven 服务：检索通过 MCP 复用本仓库知识库，Java 侧负责客服提示词、多轮记忆与 SSE 流式输出。它有自己的 `java-agent/docker-compose.yml`，与根目录的 Python compose 项目完全分开，互不影响。
 
 - 页面：`http://<服务器>:8090`
 - 接口：
@@ -191,11 +191,20 @@ DASHSCOPE_API_KEY=... ADMIN_TOKEN=... mvn spring-boot:run
 
 打开 http://localhost:8090 。只跑单元测试：`mvn test`（真实 MCP 联调用 `AGENTLAB_MCP_URL` + `ADMIN_TOKEN` 触发 `LiveMcpSmokeTest`）。
 
-Docker：
+Docker（独立 compose 项目，先确保根目录的 MCP 已启动并发布 8082）：
 
 ```bash
-docker compose up -d --build java-agent   # 会自动依赖 mcp
+# 根目录：启动 Python 应用与 MCP
+docker compose up -d --build
+
+# java-agent 目录：单独构建/启动 Java 服务
+cd java-agent
+docker compose up -d --build
 ```
+
+- 默认通过 `http://host.docker.internal:8082/mcp` 访问宿主机已发布的 MCP；MCP 在另一台机器时：
+  `AGENTLAB_MCP_URL=http://<MCP地址>:8082/mcp docker compose up -d --build`。
+- 两个 compose 项目可分别启停：`docker compose stop` 只影响当前目录的项目。
 
 说明：
 

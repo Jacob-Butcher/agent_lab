@@ -1,0 +1,24 @@
+name: java-agent
+
+services:
+  java-agent:
+    build: .
+    # 复用根目录 .env 中的 ADMIN_TOKEN / DASHSCOPE_API_KEY / CHAT_MODEL 等。
+    env_file:
+      - ../.env
+    environment:
+      # 独立 compose 项目：通过宿主机已发布的 8082 访问 Python MCP 服务。
+      # 若 MCP 在另一台机器，启动前设置 AGENTLAB_MCP_URL 环境变量覆盖。
+      AGENTLAB_MCP_URL: ${AGENTLAB_MCP_URL:-http://host.docker.internal:8082/mcp}
+      SERVER_PORT: "8090"
+    # Linux Docker 引擎通过该映射解析 host.docker.internal；Docker Desktop 原生支持。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
