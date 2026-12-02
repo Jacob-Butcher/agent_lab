@@ -8,4 +8,3 @@ __pycache__/
 .vscode/
 data/uploads/
 data/eval/
-java-agent/target/
