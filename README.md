@@ -206,6 +206,8 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `MCP_CHAT_ENABLED` / `MCP_CHAT_TOOLS` / `MCP_MAX_TOOL_ROUNDS` | 问答是否允许模型调用 MCP 工具 / 允许的工具白名单（逗号分隔） / 最大工具轮次（默认 3） |
 | `INTENT_ROUTING_ENABLED` | 是否启用意图分流（闲聊 / 知识库 / 工具 / 澄清 / 越界），默认 `false` |
 | `INTENT_CONFIDENCE_THRESHOLD` / `INTENT_CLASSIFY_TIMEOUT_SECONDS` | 意图置信度阈值（默认 0.6）/ 分类超时秒数（默认 3） |
+| `SHOW_THINKING` / `SHOW_MODEL_REASONING` | 是否展示执行阶段思考过程 / 是否展示模型 reasoning_content，默认 `true` / `false` |
+| `THINKING_MAX_CHARS` | 单条 reasoning 事件的最大字符数，默认 4000 |
 | `ADMIN_TOKEN` | `AUTH_ENABLED=false` 时的管理页令牌；开启认证后改用 JWT 角色 |
 
 ## 认证（可选）
@@ -404,6 +406,41 @@ MCP_MAX_TOOL_ROUNDS=3
 4. 最多执行 `MCP_MAX_TOOL_ROUNDS` 轮，然后生成最终回答。
 
 工具不可用、Gateway 401、模型不支持 tool calling 时会自动回退到纯 RAG，不影响聊天。工具调用使用的是当前用户 token；没有用户上下文时使用 service token。
+
+## 思考过程
+
+开启 `SHOW_THINKING=true` 后，SSE 会额外发送执行阶段：
+
+```text
+event: thinking
+data: {"stage": "intent", "status": "done", "intent": "kb_question"}
+data: {"stage": "retrieval", "status": "started", "query": "Spring 事务"}
+data: {"stage": "retrieval", "status": "done", "count": 5}
+data: {"stage": "generation", "status": "started"}
+```
+
+工具调用时还会发送：
+
+```text
+event: thinking
+data: {"stage": "tool_call", "tool": "get_weather", "arguments": "{\"city\": \"杭州\"}"}
+data: {"stage": "tool_result", "tool": "get_weather", "isError": false, "preview": "杭州大雨"}
+```
+
+前端每条回答下会用可折叠的“思考过程”面板展示这些步骤，生成中自动展开，完成后折叠。
+
+如果模型返回 `reasoning_content`，设置 `SHOW_MODEL_REASONING=true` 后会额外发送：
+
+```text
+event: reasoning
+data: {"text": "先判断用户想查询天气……"}
+```
+
+模型推理默认关闭，原因：
+
+- 不是所有模型都返回 reasoning；
+- 可能包含不准确假设、系统提示词或敏感上下文；
+- 输出更长、成本更高。
 
 ## 停止生成
 
