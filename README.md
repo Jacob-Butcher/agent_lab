@@ -168,6 +168,7 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `RAG_TOP_K` / `RAG_SCORE_THRESHOLD` | 检索数量与相似度阈值 |
 | `RAG_CHUNK_SIZE_TOKENS` / `RAG_CHUNK_OVERLAP_TOKENS` | 切块大小与重叠（近似 token），默认 `512` / `80` |
 | `MAX_HISTORY_MESSAGES` | 传给模型的最近消息数 |
+| `MOCK_STREAM_DELAY_MS` | mock 模式逐字输出间隔（毫秒），默认 0；本地演示设 15 可看到 SSE 流式效果 |
 | `LOG_LEVEL` | 应用日志级别：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`，默认 `INFO` |
 | `ADMIN_TOKEN` | 知识库管理页令牌，留空则禁用管理接口（503） |
 | `UPLOAD_DIR` | 上传文档目录（自带 compose 下须为 `data/uploads`） |
@@ -198,7 +199,10 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `AUTH_ADMIN_ROLES` / `AUTH_CHAT_SCOPES` | 管理接口所需角色（默认 `SUPPORT`）/ 聊天额外 scope 要求（默认空） |
 | `AUTH_COOKIE_SECURE` / `AUTH_SESSION_TTL_SECONDS` | HTTPS 部署设为 `true` / 会话有效期（默认 7 天） |
 | `AUTH_SERVICE_CLIENT_ID` / `AUTH_SERVICE_CLIENT_SECRET` / `AUTH_SERVICE_SCOPE` | 出站 client_credentials 服务身份 |
-| `TOOL_GATEWAY_URL` | `/api/auth/diagnostics` 探测的 MCP Gateway 地址 |
+| `TOOL_GATEWAY_URL` | MCP Gateway 地址（诊断与 `/api/mcp` 工具调用共用） |
+| `MCP_TIMEOUT_SECONDS` / `MCP_PROTOCOL_VERSION` | MCP 请求超时（默认 30s）/ 协议版本 |
+| `MCP_CLIENT_NAME` / `MCP_SEND_AUTH` | MCP client 标识 / 是否发送 Bearer token（本地无鉴权 Gateway 设 false） |
+| `MCP_CHAT_ENABLED` / `MCP_CHAT_TOOLS` / `MCP_MAX_TOOL_ROUNDS` | 问答是否允许模型调用 MCP 工具 / 允许的工具白名单（逗号分隔） / 最大工具轮次（默认 3） |
 | `ADMIN_TOKEN` | `AUTH_ENABLED=false` 时的管理页令牌；开启认证后改用 JWT 角色 |
 
 ## 认证（可选）
@@ -301,6 +305,61 @@ docker compose -f docker-compose.auth.yml up -d --build
 | 页面能打开但聊天一直 401 | app 容器的 `AUTH_JWKS_URI`/`AUTH_TOKEN_URI` 没指向 `http://token-service:9000/...` |
 | 管理员接口 403 | 当前 token 没有 `SUPPORT` 角色；用 `demo/demo` 用户 |
 | 浏览器跳转到自己的 localhost | `AUTH_PUBLIC_ORIGIN` 仍是默认值，远程部署要改成服务器可达地址 |
+
+## MCP 工具调用（Python 客户端）
+
+Python 侧新增最小 MCP Streamable HTTP 客户端，可调用 Java `tool-gateway` 暴露的工具：
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/mcp/tools` | 列出 Gateway 当前工具 |
+| `POST /api/mcp/tools/{name}/call` | 调用工具，body `{"arguments": {...}}` |
+
+认证顺序：
+
+1. 已登录用户：透传用户 access token；
+2. 无用户上下文：使用 `service-client` 的 client_credentials token；
+3. `MCP_SEND_AUTH=false`：不发送 Authorization（仅本地无鉴权 Gateway）。
+
+示例：
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:9000/oauth2/token \
+  -u 'service-client:service-secret' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'grant_type=client_credentials&scope=tools%3Aread' | jq -r .access_token)
+
+curl -s http://localhost:8080/api/mcp/tools \
+  -H "Authorization: Bearer $TOKEN"
+
+curl -s -X POST http://localhost:8080/api/mcp/tools/get_weather/call \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"arguments":{"city":"北京"}}'
+```
+
+两个 Docker 网络部署时，`TOOL_GATEWAY_URL` 用 `http://host.docker.internal:8082/mcp`；
+同一个认证栈内用 `http://tool-gateway:8082/mcp`。
+
+### 问答中调用 MCP 工具
+
+设置：
+
+```env
+MCP_CHAT_ENABLED=true
+# 留空表示允许全部工具；也可以只放行指定工具
+MCP_CHAT_TOOLS=get_weather
+MCP_MAX_TOOL_ROUNDS=3
+```
+
+开启后，`respond` 节点会把 Gateway 的工具 schema 绑定给模型：
+
+1. 模型判断是否需要调用工具；
+2. 需要时按工具调用参数执行 MCP `tools/call`；
+3. 工具结果作为 `ToolMessage` 回填给模型；
+4. 最多执行 `MCP_MAX_TOOL_ROUNDS` 轮，然后生成最终回答。
+
+工具不可用、Gateway 401、模型不支持 tool calling 时会自动回退到纯 RAG，不影响聊天。工具调用使用的是当前用户 token；没有用户上下文时使用 service token。
 
 ## 可观测性（OpenTelemetry）
 

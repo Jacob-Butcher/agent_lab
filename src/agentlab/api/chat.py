@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,6 +13,10 @@ from sse_starlette.sse import EventSourceResponse
 
 from agentlab.app.services import Services
 from agentlab.observability import langfuse_callback, observation, trace_attributes
+from agentlab.security.principal import AuthError
+from agentlab.security.service import get_principal
+
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
@@ -53,6 +58,7 @@ def create_router() -> APIRouter:
     @router.post("/api/chat")
     async def chat(
         body: ChatRequest,
+        request: Request,
         services: Annotated[Services, Depends(get_services)],
     ):
         if len(body.message) > services.settings.max_message_chars:
@@ -68,6 +74,15 @@ def create_router() -> APIRouter:
             yield _sse("meta", {"session_id": body.session_id})
             citations: list[dict] = []
             answer = ""
+            mcp_token = ""
+            if services.settings.mcp_chat_enabled and services.settings.mcp_send_auth:
+                try:
+                    mcp_token, _ = await request.app.state.auth.outbound_token(
+                        get_principal(request)
+                    )
+                except AuthError as exc:
+                    # 工具不可用不应阻断聊天；没有 token 时模型回退到纯 RAG。
+                    logger.warning("MCP chat token unavailable: %s", exc)
             try:
                 async with lock:
                     with trace_attributes(
@@ -90,7 +105,11 @@ def create_router() -> APIRouter:
                             input=[{"role": "user", "content": body.message}],
                         ) as root:
                             async for mode, payload in services.graph.astream(
-                                {"query": body.message, "session_id": body.session_id},
+                                {
+                                    "query": body.message,
+                                    "session_id": body.session_id,
+                                    "mcp_token": mcp_token,
+                                },
                                 stream_mode=["messages", "updates"],
                                 config=config,
                             ):

@@ -14,3 +14,5 @@ class AgentState(TypedDict, total=False):
     context: str
     answer: str
     error: str | None
+    # 调用 MCP 工具时透传的 access token；为空时由 Gateway 决定是否放行
+    mcp_token: str

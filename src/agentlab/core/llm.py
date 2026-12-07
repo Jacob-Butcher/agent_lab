@@ -1,7 +1,9 @@
 """模型工厂：按配置构建 chat 模型与 embedding 模型；mock 模式返回确定性替身。"""
 
+import asyncio
 import hashlib
 import math
+import time
 from collections.abc import AsyncIterator, Iterator
 
 from langchain_core.embeddings import Embeddings
@@ -38,7 +40,12 @@ class HashEmbeddings(Embeddings):
 
 
 class MockChatModel(BaseChatModel):
-    """流式模拟模型：回显最后一个问题，用于测试与本地演示。"""
+    """流式模拟模型：回显最后一个问题，用于测试与本地演示。
+
+    ``delay_seconds`` 用于让 mock 演示也能观察到逐字 SSE；测试默认 0。
+    """
+
+    delay_seconds: float = 0.0
 
     @property
     def _llm_type(self) -> str:
@@ -68,6 +75,8 @@ class MockChatModel(BaseChatModel):
         **kwargs,
     ) -> Iterator[ChatGenerationChunk]:
         for char in self._answer(messages):
+            if self.delay_seconds > 0:
+                time.sleep(self.delay_seconds)
             chunk = ChatGenerationChunk(message=AIMessageChunk(content=char))
             if run_manager is not None:
                 run_manager.on_llm_new_token(char, chunk=chunk)
@@ -81,6 +90,8 @@ class MockChatModel(BaseChatModel):
         **kwargs,
     ) -> AsyncIterator[ChatGenerationChunk]:
         for char in self._answer(messages):
+            if self.delay_seconds > 0:
+                await asyncio.sleep(self.delay_seconds)
             chunk = ChatGenerationChunk(message=AIMessageChunk(content=char))
             if run_manager is not None:
                 await run_manager.on_llm_new_token(char, chunk=chunk)
@@ -91,7 +102,7 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
     """按配置构建 chat 模型；mock 模式返回回显式模拟模型。"""
     settings.validate_runtime()
     if settings.is_mock:
-        return MockChatModel()
+        return MockChatModel(delay_seconds=settings.mock_stream_delay_ms / 1000)
     return ChatOpenAI(
         model=settings.chat_model,
         api_key=settings.dashscope_api_key,
