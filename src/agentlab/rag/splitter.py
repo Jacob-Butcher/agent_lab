@@ -43,13 +43,9 @@ _SENTENCE_END_RE = re.compile(
 _CLAUSE_DELIMS = ("，", ",", "：", ":", "、")
 _SAFE_DELIMS = ("/", ".", "_", "-")
 # 列表项行需要保留换行边界；其余单换行视为 PDF/排版产生的软换行。
-_LIST_LINE_RE = re.compile(
-    r"^\s*(?:[-*+]\s+|\d+[.)]\s+|[•·◦▪▫‣●○■□]\s*)"
-)
+_LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|[•·◦▪▫‣●○■□]\s*)")
 # 「第 N 页 / 幻灯片 N」页标记行：用于把跨页句子从上一页搬到下一页。
-_PAGE_MARKER_SPLIT = re.compile(
-    r"(?m)(^##\s+(?:第\s*\d+\s*页|幻灯片\s*\d+)\s*$)"
-)
+_PAGE_MARKER_SPLIT = re.compile(r"(?m)(^##\s+(?:第\s*\d+\s*页|幻灯片\s*\d+)\s*$)")
 _TERMINAL_CHARS = "。！？!?；;"
 _CLOSING_CHARS = "”’」』）)]】"
 
@@ -82,10 +78,7 @@ def chunker_hash(text: str, chunk_size: int, chunk_overlap: int) -> str:
     增量入库据此判断旧切块已过期并重新嵌入，避免新旧粒度混在同一索引里。
     换行先归一化，避免 CRLF 与 LF 仅因编辑器差异触发无意义重建。
     """
-    payload = (
-        f"{CHUNKER_VERSION}|{chunk_size}|{chunk_overlap}|"
-        f"{_normalize_newlines(text)}"
-    )
+    payload = f"{CHUNKER_VERSION}|{chunk_size}|{chunk_overlap}|{_normalize_newlines(text)}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -145,9 +138,7 @@ def _ends_with_terminal(text: str) -> bool:
     return False
 
 
-def _find_prose_line(
-    lines: list[str], placeholder_re: re.Pattern[str]
-) -> int | None:
+def _find_prose_line(lines: list[str], placeholder_re: re.Pattern[str]) -> int | None:
     """返回第一行真正的正文/引用行（跳过空行、标题行与代码/表格占位符）。"""
     for index, line in enumerate(lines):
         stripped = line.strip()
@@ -224,9 +215,7 @@ def _split_trailing_incomplete(
     return "\n".join(lines[:prose_index]), carry
 
 
-def _inject_carry(
-    content: str, carry: str, placeholder_re: re.Pattern[str]
-) -> str:
+def _inject_carry(content: str, carry: str, placeholder_re: re.Pattern[str]) -> str:
     """把上一页的残缺句子插到本页第一条正文前。
 
     跳过页标题与开头的表格/代码占位符，确保续句紧邻本页的后续正文；若本页
@@ -240,9 +229,7 @@ def _inject_carry(
     return "\n".join(lines)
 
 
-def _carry_page_breaks(
-    text: str, placeholder_re: re.Pattern[str], chunk_size: int
-) -> str:
+def _carry_page_breaks(text: str, placeholder_re: re.Pattern[str], chunk_size: int) -> str:
     """把跨页句子的「前半句」搬到下一页开头，避免生成半句分块。
 
     PDF/PPT 的每页文本在 Markdown 中由 ``## 第 N 页`` / ``## 幻灯片 N`` 标记。
@@ -315,18 +302,14 @@ def _choose_cut(window: str) -> int:
     处断开，避免把一个 ASCII 词从中间切断。确实没有边界时才硬切。
     """
     floor = int(len(window) * 0.6)
-    clause_cuts = [
-        pos + 1 for delim in _CLAUSE_DELIMS if (pos := window.rfind(delim, floor)) > 0
-    ]
+    clause_cuts = [pos + 1 for delim in _CLAUSE_DELIMS if (pos := window.rfind(delim, floor)) > 0]
     if clause_cuts:
         return max(clause_cuts)
     for ch in (" ", "\t", "\n"):
         pos = window.rfind(ch, floor)
         if pos > 0:
             return pos
-    safe_cuts = [
-        pos + 1 for delim in _SAFE_DELIMS if (pos := window.rfind(delim, floor)) > 0
-    ]
+    safe_cuts = [pos + 1 for delim in _SAFE_DELIMS if (pos := window.rfind(delim, floor)) > 0]
     if safe_cuts:
         return max(safe_cuts)
     return len(window)
@@ -529,9 +512,7 @@ def _block_chunks(atom: _Atom, chunk_size: int) -> list[str]:
     return _split_table_block(atom.text, chunk_size)
 
 
-def _pack_text(
-    atoms: list[_Atom], chunk_size: int, chunk_overlap: int
-) -> list[list[_Atom]]:
+def _pack_text(atoms: list[_Atom], chunk_size: int, chunk_overlap: int) -> list[list[_Atom]]:
     """贪心打包正文原子，溢出时以完整句子做重叠。"""
     results: list[list[_Atom]] = []
     current: list[_Atom] = []
@@ -595,13 +576,9 @@ def split_markdown(
 
     for section in header_splitter.split_text(protected):
         heading = " / ".join(
-            section.metadata[key]
-            for key in ("h1", "h2", "h3")
-            if section.metadata.get(key)
+            section.metadata[key] for key in ("h1", "h2", "h3") if section.metadata.get(key)
         )
-        atoms = _section_atoms(
-            section.page_content, blocks, chunk_size, placeholder_re
-        )
+        atoms = _section_atoms(section.page_content, blocks, chunk_size, placeholder_re)
         buffer: list[_Atom] = []
         for atom in atoms:
             if atom.kind == "text":

@@ -100,9 +100,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             return FileResponse(admin_dashboard)
 
     if admin_dir.is_dir():
-        app.mount(
-            "/admin", StaticFiles(directory=str(admin_dir), html=True), name="admin"
-        )
+        app.mount("/admin", StaticFiles(directory=str(admin_dir), html=True), name="admin")
 
     # demo 挂在根路径，必须最后注册，避免遮蔽上方的 API 与管理页路由。
     demo_dir = Path(settings.demo_dir)

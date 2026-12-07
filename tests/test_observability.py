@@ -28,9 +28,7 @@ def _reset_module_state():
 
 def test_traces_endpoint_normalization():
     assert obs._traces_endpoint("") == ""
-    assert obs._traces_endpoint("http://collector:4318/") == (
-        "http://collector:4318/v1/traces"
-    )
+    assert obs._traces_endpoint("http://collector:4318/") == ("http://collector:4318/v1/traces")
     assert obs._traces_endpoint("http://collector:4318/v1/traces") == (
         "http://collector:4318/v1/traces"
     )
@@ -137,9 +135,7 @@ def test_shutdown_flushes_and_is_idempotent(monkeypatch):
 def test_export_failure_does_not_raise():
     provider = TracerProvider()
     provider.add_span_processor(
-        BatchSpanProcessor(
-            OTLPSpanExporter(endpoint="http://127.0.0.1:9/v1/traces", timeout=0.1)
-        )
+        BatchSpanProcessor(OTLPSpanExporter(endpoint="http://127.0.0.1:9/v1/traces", timeout=0.1))
     )
     with provider.get_tracer("test").start_as_current_span("unreachable-export"):
         pass

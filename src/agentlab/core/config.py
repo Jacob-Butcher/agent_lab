@@ -12,9 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """应用配置；字段按下方注释分组，默认值面向本地演示。"""
 
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # 模型：chat 与 embedding 可分别配置不同的 base URL 与 Key
     model_provider: Literal["dashscope", "mock"] = "dashscope"
@@ -157,9 +155,7 @@ class Settings(BaseSettings):
         if self.rag_chunk_size_tokens < 64:
             raise ValueError("RAG_CHUNK_SIZE_TOKENS must be at least 64")
         if not 0 <= self.rag_chunk_overlap_tokens < self.rag_chunk_size_tokens:
-            raise ValueError(
-                "RAG_CHUNK_OVERLAP_TOKENS must be between 0 and RAG_CHUNK_SIZE_TOKENS"
-            )
+            raise ValueError("RAG_CHUNK_OVERLAP_TOKENS must be between 0 and RAG_CHUNK_SIZE_TOKENS")
 
 
 @lru_cache

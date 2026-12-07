@@ -101,9 +101,7 @@ def test_save_set_preserves_created_at_on_update(tmp_path):
         }
     ]
     first = storage.save_set(settings, "golden", questions)
-    updated = storage.save_set(
-        settings, "golden", [{**questions[0], "question": "Q2"}]
-    )
+    updated = storage.save_set(settings, "golden", [{**questions[0], "question": "Q2"}])
     assert updated["created_at"] == first["created_at"]
     assert storage.load_set(settings, "golden")["questions"][0]["question"] == "Q2"
 

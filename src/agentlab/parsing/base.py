@@ -53,9 +53,7 @@ class ParsedDocument:
 def clean_text(text: str) -> str:
     """统一换行、去掉控制字符与多余空行。"""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned = "".join(
-        ch if ch in "\n\t" else (" " if ord(ch) < 32 else ch) for ch in text
-    )
+    cleaned = "".join(ch if ch in "\n\t" else (" " if ord(ch) < 32 else ch) for ch in text)
     cleaned = "\n".join(line.rstrip() for line in cleaned.split("\n"))
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
@@ -68,11 +66,7 @@ def table_to_markdown(rows: list[list[str | None]]) -> str:
         cells = []
         for cell in row:
             raw = ("" if cell is None else str(cell)).strip()
-            cells.append(
-                raw.replace("\\", "\\\\")
-                .replace("|", "\\|")
-                .replace("\n", "<br>")
-            )
+            cells.append(raw.replace("\\", "\\\\").replace("|", "\\|").replace("\n", "<br>"))
         if any(cells):
             cleaned.append(cells)
     if len(cleaned) < 2:
@@ -120,10 +114,7 @@ def detect_format(filename: str, data: bytes, settings: Settings) -> str:
         )
     guessed = filetype.guess(data)
     if kind == "pdf":
-        if not (
-            (guessed is not None and guessed.extension == "pdf")
-            or b"%PDF-" in data[:1024]
-        ):
+        if not ((guessed is not None and guessed.extension == "pdf") or b"%PDF-" in data[:1024]):
             raise ParseError("文件内容与扩展名不符")
     elif kind in {"docx", "pptx"}:
         with _open_zip(data, settings) as archive:

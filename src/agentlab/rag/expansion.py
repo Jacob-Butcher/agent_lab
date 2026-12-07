@@ -53,12 +53,7 @@ class LlmQueryExpander:
 
             reply = await asyncio.wait_for(
                 self.chat.ainvoke(
-                    [
-                        HumanMessage(
-                            content=PROMPT.format(count=self.count)
-                            + f"\n问题：{query}"
-                        )
-                    ]
+                    [HumanMessage(content=PROMPT.format(count=self.count) + f"\n问题：{query}")]
                 ),
                 timeout=EXPANSION_TIMEOUT_SECONDS,
             )

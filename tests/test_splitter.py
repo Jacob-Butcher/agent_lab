@@ -63,10 +63,7 @@ def test_split_markdown_without_frontmatter():
 
 
 def test_long_chinese_sentences_keep_sentence_boundaries():
-    lines = [
-        f"第{i}个语义单元说明ThreadLocal与内存泄漏的边界。"
-        for i in range(60)
-    ]
+    lines = [f"第{i}个语义单元说明ThreadLocal与内存泄漏的边界。" for i in range(60)]
     text = "# 标题\n\n" + "\n".join(lines)
     chunks = split_markdown(text, "doc", "标题")
     assert len(chunks) >= 2
@@ -170,9 +167,7 @@ def test_cross_page_sentence_is_moved_to_next_page():
     assert not any(chunk.content.rstrip().endswith("前半") for chunk in chunks)
     combined = "\n".join(chunk.content for chunk in chunks)
     assert "这是跨页句子的前半 后半句话在第二页继续。" in combined
-    matching = [
-        chunk for chunk in chunks if "跨页句子的前半" in chunk.content
-    ]
+    matching = [chunk for chunk in chunks if "跨页句子的前半" in chunk.content]
     assert matching and "第 2 页" in matching[0].heading
 
 
@@ -186,10 +181,7 @@ def test_cross_page_sentence_joins_after_leading_table():
     )
     chunks = split_markdown(text, "doc", "文档")
     assert not any(chunk.content.strip() == "跨页前半" for chunk in chunks)
-    assert any(
-        "跨页前半" in chunk.content and "后半句继续。" in chunk.content
-        for chunk in chunks
-    )
+    assert any("跨页前半" in chunk.content and "后半句继续。" in chunk.content for chunk in chunks)
     table_chunks = [chunk for chunk in chunks if "| a | b |" in chunk.content]
     assert table_chunks
     assert all("跨页前半" not in chunk.content for chunk in table_chunks)
@@ -257,11 +249,7 @@ def test_self_contained_phrase_slide_is_not_moved():
 
 
 def test_numbered_list_is_not_split_across_pages():
-    text = (
-        "# 文档\n\n"
-        "## 第 1 页\n\n1. 项目一\n2. 项目二\n3. 项目三\n\n"
-        "## 第 2 页\n\n正文。"
-    )
+    text = "# 文档\n\n## 第 1 页\n\n1. 项目一\n2. 项目二\n3. 项目三\n\n## 第 2 页\n\n正文。"
     chunks = split_markdown(text, "doc", "文档")
     page1 = [chunk for chunk in chunks if "第 1 页" in chunk.heading]
     page2 = [chunk for chunk in chunks if "第 2 页" in chunk.heading]
@@ -271,11 +259,7 @@ def test_numbered_list_is_not_split_across_pages():
 
 
 def test_glyph_bullet_list_is_not_moved_across_pages():
-    text = (
-        "# 文档\n\n"
-        "## 第 1 页\n\n• 项目一\n• 项目二\n\n"
-        "## 第 2 页\n\n正文。"
-    )
+    text = "# 文档\n\n## 第 1 页\n\n• 项目一\n• 项目二\n\n## 第 2 页\n\n正文。"
     chunks = split_markdown(text, "doc", "文档")
     page1 = [chunk for chunk in chunks if "第 1 页" in chunk.heading]
     page2 = [chunk for chunk in chunks if "第 2 页" in chunk.heading]
@@ -285,11 +269,7 @@ def test_glyph_bullet_list_is_not_moved_across_pages():
 
 
 def test_titleless_multiline_pages_are_not_collapsed():
-    text = (
-        "# 文档\n\n"
-        "## 幻灯片 1\n\n背景介绍一\n背景介绍二\n\n"
-        "## 幻灯片 2\n\n步骤一\n步骤二"
-    )
+    text = "# 文档\n\n## 幻灯片 1\n\n背景介绍一\n背景介绍二\n\n## 幻灯片 2\n\n步骤一\n步骤二"
     chunks = split_markdown(text, "doc", "文档")
     page1 = [chunk for chunk in chunks if "幻灯片 1" in chunk.heading]
     page2 = [chunk for chunk in chunks if "幻灯片 2" in chunk.heading]
@@ -300,9 +280,7 @@ def test_titleless_multiline_pages_are_not_collapsed():
 
 def test_trailing_list_is_not_moved_across_pages():
     text = (
-        "# 文档\n\n"
-        "## 第 1 页\n\n这段话完整。\n\n- 项目一\n- 项目二\n\n"
-        "## 第 2 页\n\n第二页内容。"
+        "# 文档\n\n## 第 1 页\n\n这段话完整。\n\n- 项目一\n- 项目二\n\n## 第 2 页\n\n第二页内容。"
     )
     chunks = split_markdown(text, "doc", "文档")
     page1 = [chunk for chunk in chunks if "第 1 页" in chunk.heading]
@@ -311,19 +289,13 @@ def test_trailing_list_is_not_moved_across_pages():
 
 
 def test_closing_quote_stays_with_sentence():
-    chunks = split_markdown(
-        "# 标题\n\n他说：“完成。”然后下一句。", "doc", "标题"
-    )
+    chunks = split_markdown("# 标题\n\n他说：“完成。”然后下一句。", "doc", "标题")
     assert any("完成。”" in chunk.content for chunk in chunks)
     assert all(chunk.content.strip() != "”" for chunk in chunks)
 
 
 def test_complete_pages_are_not_merged():
-    text = (
-        "# 文档\n\n"
-        "## 第 1 页\n\n第一页完整内容。\n\n"
-        "## 第 2 页\n\n第二页完整内容。"
-    )
+    text = "# 文档\n\n## 第 1 页\n\n第一页完整内容。\n\n## 第 2 页\n\n第二页完整内容。"
     chunks = split_markdown(text, "doc", "文档")
     page1 = [c for c in chunks if "第 1 页" in c.heading]
     page2 = [c for c in chunks if "第 2 页" in c.heading]

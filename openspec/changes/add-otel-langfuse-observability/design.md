@@ -40,9 +40,7 @@
 在 `chat.py` 的 `astream` 处:
 
 ```python
-with propagate_attributes(
-    trace_name="chat-response", session_id=body.session_id, tags=["chat"]
-):
+with propagate_attributes(trace_name="chat-response", session_id=body.session_id, tags=["chat"]):
     with observation("chat-response", as_type="span", input=[user_message]) as root:
         graph.astream(
             ...,

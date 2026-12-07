@@ -80,15 +80,12 @@ def _tool_server_spans(tracing):
     return [
         span
         for span in tracing.exporter.get_finished_spans()
-        if span.kind == SpanKind.SERVER
-        and span.attributes.get("mcp.method.name") == "tools/call"
+        if span.kind == SpanKind.SERVER and span.attributes.get("mcp.method.name") == "tools/call"
     ]
 
 
 def _client(app) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
 async def test_health_emits_server_span(tracing):
@@ -136,12 +133,8 @@ async def test_sse_error_records_span_error(tracing):
 
 async def test_main_lifespan_wires_observability(monkeypatch, tracing):
     events: list[str] = []
-    monkeypatch.setattr(
-        main_module, "setup_observability", lambda settings: events.append("setup")
-    )
-    monkeypatch.setattr(
-        main_module, "shutdown_observability", lambda: events.append("shutdown")
-    )
+    monkeypatch.setattr(main_module, "setup_observability", lambda settings: events.append("setup"))
+    monkeypatch.setattr(main_module, "shutdown_observability", lambda: events.append("shutdown"))
 
     services = await build_services(tracing.settings)
     app = main_module.create_app(settings=tracing.settings, services=services)
@@ -196,12 +189,8 @@ async def test_mcp_continues_traceparent(tracing):
 
 async def test_mcp_lifespan_wires_observability(monkeypatch, tracing):
     events: list[str] = []
-    monkeypatch.setattr(
-        mcp_module, "setup_observability", lambda settings: events.append("setup")
-    )
-    monkeypatch.setattr(
-        mcp_module, "shutdown_observability", lambda: events.append("shutdown")
-    )
+    monkeypatch.setattr(mcp_module, "setup_observability", lambda settings: events.append("setup"))
+    monkeypatch.setattr(mcp_module, "shutdown_observability", lambda: events.append("shutdown"))
 
     services = await build_services(tracing.settings)
     app = mcp_module.create_mcp_app(tracing.settings, services)

@@ -52,8 +52,7 @@ def create_eval_router() -> APIRouter:
             "evalseed": evalseed_available(),
             "ragas": importlib.util.find_spec("ragas") is not None,
             "llm_ready": (
-                not services.settings.is_mock
-                and bool(services.settings.dashscope_api_key)
+                not services.settings.is_mock and bool(services.settings.dashscope_api_key)
             ),
             "doc_count": len(listed),
             "busy": services.eval_jobs.busy(),

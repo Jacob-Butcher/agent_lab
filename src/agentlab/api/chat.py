@@ -109,9 +109,7 @@ def create_router() -> APIRouter:
                                         if node == "respond":
                                             answer = update.get("answer", "")
                             if root is not None:
-                                root.update(
-                                    output=[{"role": "assistant", "content": answer}]
-                                )
+                                root.update(output=[{"role": "assistant", "content": answer}])
                 yield _sse("done", {"answer": answer, "citations": citations})
             except Exception as exc:
                 # SSE 兜底保持 HTTP 200，但要把失败写入当前请求 span，
@@ -139,10 +137,6 @@ def create_router() -> APIRouter:
         services: Annotated[Services, Depends(get_services)],
     ):
         messages = await services.memory.load(session_id, 50)
-        return {
-            "messages": [
-                {"role": m.role, "content": m.content, "ts": m.ts} for m in messages
-            ]
-        }
+        return {"messages": [{"role": m.role, "content": m.content, "ts": m.ts} for m in messages]}
 
     return router

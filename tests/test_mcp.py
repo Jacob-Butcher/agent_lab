@@ -62,9 +62,7 @@ async def test_tools_search_list_and_get(tmp_path):
         async with Client(mcp) as client:
             assert {tool.name for tool in await client.list_tools()} == TOOLS
 
-            search = await client.call_tool(
-                "search_knowledge_base", {"query": "退款"}
-            )
+            search = await client.call_tool("search_knowledge_base", {"query": "退款"})
             assert search.data["results"][0]["doc_id"] == "refund"
             assert "3 到 7" in search.data["results"][0]["content"]
 
@@ -75,9 +73,7 @@ async def test_tools_search_list_and_get(tmp_path):
             assert doc.data["title"] == "退款规则"
             assert "退款 3 到 7 个工作日到账" in doc.data["body"]
 
-            clipped = await client.call_tool(
-                "get_document", {"doc_id": "refund", "max_chars": 4}
-            )
+            clipped = await client.call_tool("get_document", {"doc_id": "refund", "max_chars": 4})
             assert clipped.data["body"] == doc.data["body"][:4]
             assert clipped.data["truncated"] is True
             assert clipped.data["total_chars"] == len(doc.data["body"])
@@ -99,9 +95,7 @@ async def test_ask_returns_answer_and_citations(tmp_path):
     _, services, mcp = await _mcp(tmp_path)
     try:
         async with Client(mcp) as client:
-            result = await client.call_tool(
-                "ask_knowledge_base", {"question": "退款多久到账"}
-            )
+            result = await client.call_tool("ask_knowledge_base", {"question": "退款多久到账"})
         assert result.data["answer"]
         assert result.data["citations"][0]["doc_id"] == "refund"
         assert result.data["expanded_queries"]
@@ -125,22 +119,14 @@ async def test_auth_accepts_bearer_and_admin_header(tmp_path):
         app = create_mcp_app(settings, services)
         async with run_asgi_lifespan(app):
             transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(
-                transport=transport, base_url="http://test"
-            ) as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 assert (await client.get("/health")).status_code == 200
                 assert (await client.get("/mcp")).status_code == 401
-                wrong = await client.get(
-                    "/mcp", headers={"Authorization": "Bearer wrong"}
-                )
+                wrong = await client.get("/mcp", headers={"Authorization": "Bearer wrong"})
                 assert wrong.status_code == 401
-                bearer = await client.get(
-                    "/mcp", headers={"Authorization": "Bearer test-token"}
-                )
+                bearer = await client.get("/mcp", headers={"Authorization": "Bearer test-token"})
                 assert bearer.status_code == 400  # 鉴权通过，但 GET 不是有效 MCP 请求
-                legacy = await client.get(
-                    "/mcp", headers={"X-Admin-Token": "test-token"}
-                )
+                legacy = await client.get("/mcp", headers={"X-Admin-Token": "test-token"})
                 assert legacy.status_code == 400
     finally:
         await services.close()
@@ -151,9 +137,7 @@ async def test_empty_admin_token_disables_endpoint(tmp_path):
     try:
         app = create_mcp_app(settings, services)
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
-        ) as client:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             assert (await client.get("/health")).status_code == 200
             response = await client.get("/mcp")
         assert response.status_code == 503
@@ -167,9 +151,7 @@ async def test_mcp_http_roundtrip(tmp_path):
         app = create_mcp_app(settings, services)
 
         def factory(**kwargs):
-            return httpx2.AsyncClient(
-                transport=StreamingASGITransport(app), **kwargs
-            )
+            return httpx2.AsyncClient(transport=StreamingASGITransport(app), **kwargs)
 
         transport = StreamableHttpTransport(
             url="http://testserver/mcp",

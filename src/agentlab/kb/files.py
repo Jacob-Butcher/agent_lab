@@ -69,9 +69,7 @@ class KbFiles:
     def write_atomic(path: Path, text: str) -> None:
         """原子写入文本：先写同目录临时文件再 os.replace，避免读到半截内容。"""
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp"
-        )
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(text)
@@ -86,9 +84,7 @@ class KbFiles:
     def write_bytes_atomic(path: Path, data: bytes) -> None:
         """原子写入二进制内容，语义与 write_atomic 一致。"""
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp"
-        )
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
@@ -99,9 +95,7 @@ class KbFiles:
             except FileNotFoundError:
                 pass
 
-    def write_source(
-        self, doc_id: str, suffix: str, data: bytes, assets: list[Asset]
-    ) -> None:
+    def write_source(self, doc_id: str, suffix: str, data: bytes, assets: list[Asset]) -> None:
         """保存上传的原始文件与抽取出的图片资源。
 
         写入前先清理同 doc_id 的旧源文件，确保覆盖上传不会残留历史格式的副本。

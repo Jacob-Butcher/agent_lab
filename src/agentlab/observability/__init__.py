@@ -50,9 +50,7 @@ def _otlp_configured(settings: Settings) -> bool:
 
 
 def _langfuse_configured(settings: Settings) -> bool:
-    return bool(
-        settings.langfuse_public_key.strip() and settings.langfuse_secret_key.strip()
-    )
+    return bool(settings.langfuse_public_key.strip() and settings.langfuse_secret_key.strip())
 
 
 def _create_langfuse(settings: Settings, provider: TracerProvider) -> Any:

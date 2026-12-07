@@ -58,9 +58,7 @@ def create_kb_router() -> APIRouter:
         if not file.filename:
             raise KbError(400, "缺少文件名")
         data = await file.read(kb.settings.max_upload_bytes + 1)
-        return await kb.upload(
-            file.filename, data, overwrite=overwrite, doc_id=doc_id
-        )
+        return await kb.upload(file.filename, data, overwrite=overwrite, doc_id=doc_id)
 
     @router.put("/docs/{doc_id}")
     async def save_doc(doc_id: str, payload: SaveBody, kb: Admin):
@@ -72,8 +70,6 @@ def create_kb_router() -> APIRouter:
 
     @router.post("/search")
     async def search(payload: SearchRequest, kb: Admin):
-        return await kb.search(
-            payload.query, top_k=payload.top_k, threshold=payload.threshold
-        )
+        return await kb.search(payload.query, top_k=payload.top_k, threshold=payload.threshold)
 
     return router

@@ -31,9 +31,7 @@ async def _make_app(tmp_path):
 
 
 def _client(app):
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
 def _question(qid, qtype):
@@ -52,9 +50,7 @@ async def test_stats_requires_admin_token(tmp_path):
     try:
         async with _client(app) as client:
             assert (await client.get("/api/stats/overview")).status_code == 401
-            bad = await client.get(
-                "/api/stats/overview", headers={"X-Admin-Token": "nope"}
-            )
+            bad = await client.get("/api/stats/overview", headers={"X-Admin-Token": "nope"})
             assert bad.status_code == 401
     finally:
         await services.close()
@@ -107,6 +103,7 @@ async def test_stats_overview_counts(tmp_path):
 async def test_stats_degrades_when_eval_dir_broken(tmp_path, monkeypatch):
     app, services, _ = await _make_app(tmp_path)
     try:
+
         def boom(settings):
             raise PermissionError("Permission denied: 'data/eval/source'")
 

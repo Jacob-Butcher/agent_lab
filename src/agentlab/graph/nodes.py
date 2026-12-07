@@ -64,6 +64,7 @@ def make_nodes(
     retriever: QueryRetriever | None = None,
 ) -> Nodes:
     """构建 normalize / retrieve / respond 节点，闭包绑定依赖与配置。"""
+
     async def normalize(state: dict) -> dict:
         query = state["query"].strip()
         history = await memory.load(state["session_id"], settings.max_history_messages)

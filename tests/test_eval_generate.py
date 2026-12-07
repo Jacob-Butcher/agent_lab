@@ -21,9 +21,7 @@ def test_judge_requires_real_provider_and_key():
     with pytest.raises(EvalUnavailable):
         DashScopeJudge(_settings(dashscope_api_key="x"))
     with pytest.raises(EvalUnavailable):
-        DashScopeJudge(
-            Settings(_env_file=None, model_provider="dashscope", dashscope_api_key="")
-        )
+        DashScopeJudge(Settings(_env_file=None, model_provider="dashscope", dashscope_api_key=""))
 
 
 def test_judge_parses_client_response():

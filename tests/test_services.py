@@ -55,9 +55,7 @@ async def test_build_services_builds_bm25_index(tmp_path):
     )
     services = await build_services(settings)
     try:
-        result = await services.retriever.retrieve(
-            "ThreadLocal", top_k=3, threshold=0.0
-        )
+        result = await services.retriever.retrieve("ThreadLocal", top_k=3, threshold=0.0)
         assert result.chunks
         assert "hybrid" in result.mode
     finally:

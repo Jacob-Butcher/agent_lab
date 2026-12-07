@@ -48,9 +48,7 @@ async def ingest_docs(
         texts = [chunk.content for chunk in doc.chunks]
         vectors: list[list[float]] = []
         for start in range(0, len(texts), batch_size):
-            vectors.extend(
-                await embeddings.aembed_documents(texts[start : start + batch_size])
-            )
+            vectors.extend(await embeddings.aembed_documents(texts[start : start + batch_size]))
 
         await store.replace_doc(doc.doc_id, doc.doc_hash, list(doc.chunks), vectors)
         stats.chunks += len(doc.chunks)
@@ -76,9 +74,7 @@ async def ingest_corpus(
 ) -> IngestStats:
     """从单个目录加载语料并入库，切块参数透传给加载器。"""
     return await ingest_docs(
-        load_corpus(
-            corpus_dir, chunk_size=chunk_size, chunk_overlap=chunk_overlap
-        ),
+        load_corpus(corpus_dir, chunk_size=chunk_size, chunk_overlap=chunk_overlap),
         store,
         embeddings,
         batch_size=batch_size,
@@ -98,9 +94,7 @@ async def ingest_corpus_dirs(
 ) -> IngestStats:
     """从多个目录合并加载语料并入库（后者覆盖同名 doc_id）。"""
     return await ingest_docs(
-        load_corpus_dirs(
-            directories, chunk_size=chunk_size, chunk_overlap=chunk_overlap
-        ),
+        load_corpus_dirs(directories, chunk_size=chunk_size, chunk_overlap=chunk_overlap),
         store,
         embeddings,
         batch_size=batch_size,

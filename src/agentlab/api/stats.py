@@ -26,9 +26,7 @@ def _kb_block(docs: list[dict]) -> dict:
     for doc in docs:
         source = str(doc.get("source") or "uploads")
         by_source[source] = by_source.get(source, 0) + 1
-    recent = sorted(
-        docs, key=lambda doc: doc.get("updated_at") or "", reverse=True
-    )[:5]
+    recent = sorted(docs, key=lambda doc: doc.get("updated_at") or "", reverse=True)[:5]
     return {
         "documents": len(docs),
         "chunks": sum(int(doc.get("chunks") or 0) for doc in docs),

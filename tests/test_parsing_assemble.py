@@ -67,9 +67,7 @@ async def test_assemble_survives_ocr_failure():
 
 async def test_assemble_rejects_empty_and_too_large():
     with pytest.raises(ParseError):
-        await assemble(
-            ParsedDocument("t", [Block("text", text="   ")]), None, _settings()
-        )
+        await assemble(ParsedDocument("t", [Block("text", text="   ")]), None, _settings())
     with pytest.raises(ParseError) as exc:
         await assemble(
             ParsedDocument("t", [Block("text", text="x" * 20)]),

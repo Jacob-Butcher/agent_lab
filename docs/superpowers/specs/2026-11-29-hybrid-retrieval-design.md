@@ -86,9 +86,9 @@ def tokenize(text: str) -> list[str]:
 所有 `（查询变体 × 检索路）` 结果视为多个有序列表，按 `(doc_id, chunk_index)` 聚合：
 
 ```python
-w = settings.rag_bm25_weight          # 默认 0.4，向量权重 1-w
-score += (1-w)/(60 + dense_rank)      # 每个向量列表贡献
-score += w/(60 + bm25_rank)           # 每个 BM25 列表贡献
+w = settings.rag_bm25_weight  # 默认 0.4，向量权重 1-w
+score += (1 - w) / (60 + dense_rank)  # 每个向量列表贡献
+score += w / (60 + bm25_rank)  # 每个 BM25 列表贡献
 ```
 
 - 缺失某一路只累加另一路；融合分降序取候选

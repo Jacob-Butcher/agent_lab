@@ -34,14 +34,8 @@ def mrr_at(hits: list[bool], k: int) -> float:
 
 def ndcg_at(hits: list[bool], k: int, ideal_count: int | None = None) -> float:
     window = hits[:k]
-    dcg = sum(
-        1.0 / math.log2(index + 2)
-        for index, hit in enumerate(window)
-        if hit
-    )
-    relevant_count = min(
-        k, max(1, ideal_count or 1, sum(1 for hit in window if hit))
-    )
+    dcg = sum(1.0 / math.log2(index + 2) for index, hit in enumerate(window) if hit)
+    relevant_count = min(k, max(1, ideal_count or 1, sum(1 for hit in window if hit)))
     ideal = sum(1.0 / math.log2(index + 2) for index in range(relevant_count))
     return min(1.0, dcg / ideal) if ideal else 0.0
 

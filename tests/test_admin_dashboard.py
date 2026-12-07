@@ -20,9 +20,7 @@ async def _make_app(tmp_path, admin_token="test-token"):
 
 
 def _client(app):
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
 async def test_dashboard_page_served(tmp_path):

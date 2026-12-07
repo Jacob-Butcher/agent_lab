@@ -15,9 +15,7 @@ PARSERS = {
 }
 
 
-def parse_document(
-    filename: str, data: bytes, settings: Settings
-) -> tuple[str, ParsedDocument]:
+def parse_document(filename: str, data: bytes, settings: Settings) -> tuple[str, ParsedDocument]:
     kind = detect_format(filename, data, settings)
     parser = PARSERS.get(kind)
     if parser is None:

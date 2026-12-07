@@ -46,9 +46,7 @@ def test_parse_pdf_does_not_duplicate_table_text():
     doc = parse_pdf("refund.pdf", make_pdf(), _settings())
     texts = [block.text for block in doc.blocks if block.kind == "text"]
     assert all("No reason" not in text for text in texts)
-    assert any(
-        "No reason" in block.text for block in doc.blocks if block.kind == "table"
-    )
+    assert any("No reason" in block.text for block in doc.blocks if block.kind == "table")
 
 
 def test_parse_pdf_uses_metadata_title():

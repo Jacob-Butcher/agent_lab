@@ -99,9 +99,7 @@ async def test_callback_handler_exports_generation_and_session(monkeypatch):
     assert handler is not None
     model = FakeListChatModel(responses=["你好"])
 
-    with obs.trace_attributes(
-        trace_name="chat-response", session_id="session-1234", tags=["chat"]
-    ):
+    with obs.trace_attributes(trace_name="chat-response", session_id="session-1234", tags=["chat"]):
         await model.ainvoke("hi", config={"callbacks": [handler]})
 
     obs._provider.force_flush()
@@ -120,13 +118,14 @@ async def test_observation_helper_creates_standalone_generation(monkeypatch):
     exporter = InMemorySpanExporter()
     _install_langfuse(monkeypatch, exporter)
 
-    with obs.trace_attributes(
-        trace_name="eval-answer", tags=["eval"]
-    ), obs.observation(
-        "eval-answer",
-        model="fake-model",
-        input=[{"role": "user", "content": "Q"}],
-    ) as span:
+    with (
+        obs.trace_attributes(trace_name="eval-answer", tags=["eval"]),
+        obs.observation(
+            "eval-answer",
+            model="fake-model",
+            input=[{"role": "user", "content": "Q"}],
+        ) as span,
+    ):
         span.update(output=[{"role": "assistant", "content": "A"}])
 
     obs._provider.force_flush()
@@ -143,9 +142,7 @@ async def test_chat_passes_callback_and_session(monkeypatch):
     record: dict = {}
 
     @contextmanager
-    def fake_trace_attributes(
-        *, trace_name, session_id=None, tags=None, metadata=None
-    ):
+    def fake_trace_attributes(*, trace_name, session_id=None, tags=None, metadata=None):
         record["trace"] = (trace_name, session_id, tags)
         yield
 
@@ -205,16 +202,12 @@ class _FakeServices:
 
 def _recording_helpers(record: list):
     @contextmanager
-    def fake_trace_attributes(
-        *, trace_name, session_id=None, tags=None, metadata=None
-    ):
+    def fake_trace_attributes(*, trace_name, session_id=None, tags=None, metadata=None):
         record.append(("trace", trace_name))
         yield
 
     @contextmanager
-    def fake_observation(
-        name, *, as_type="generation", model=None, input=None, metadata=None
-    ):
+    def fake_observation(name, *, as_type="generation", model=None, input=None, metadata=None):
         record.append(("observation", name, model))
         yield None
 
@@ -282,9 +275,7 @@ async def test_langfuse_lite_receives_generation():
         generation = None
         for _ in range(50):
             result = client.api.observations.get_many(trace_id=trace_id)
-            generation = next(
-                (item for item in result.data if item.type == "GENERATION"), None
-            )
+            generation = next((item for item in result.data if item.type == "GENERATION"), None)
             if generation is not None:
                 break
             await asyncio.sleep(0.2)
@@ -328,9 +319,7 @@ async def test_mcp_answer_wraps_observation(monkeypatch):
             result = await client.call_tool("ask_knowledge_base", {"question": "Q"})
         assert result.data["answer"] == "A"
         assert ("trace", "mcp-answer") in record
-        assert any(
-            entry[0] == "observation" and entry[1] == "mcp-answer" for entry in record
-        )
+        assert any(entry[0] == "observation" and entry[1] == "mcp-answer" for entry in record)
     finally:
         await services.close()
 

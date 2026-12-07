@@ -36,9 +36,7 @@ title: 退款时效
 
 async def test_graph_answers_and_writes_memory(tmp_path: Path):
     graph, memory, _, _, _ = await _graph(tmp_path)
-    result = await graph.ainvoke(
-        {"query": "退款多久到账", "session_id": "session-1234"}
-    )
+    result = await graph.ainvoke({"query": "退款多久到账", "session_id": "session-1234"})
     assert result["answer"]
     assert result["citations"]
     messages = await memory.load("session-1234", 10)
@@ -89,15 +87,11 @@ async def test_make_nodes_uses_injected_retriever(tmp_path):
     embeddings = HashEmbeddings(16)
     store = InMemoryChunkStore()
     chunk = Chunk("d", 0, "文档", "章节", "ThreadLocal 专用资料")
-    await store.replace_doc(
-        "d", "h", [chunk], [embeddings.embed_query(chunk.content)]
-    )
+    await store.replace_doc("d", "h", [chunk], [embeddings.embed_query(chunk.content)])
     retriever = HybridRetriever(settings, embeddings, store)
     await retriever.rebuild()
     memory = InMemorySessionMemory(max_messages=4)
-    nodes = make_nodes(
-        MockChatModel(), embeddings, store, memory, settings, retriever=retriever
-    )
+    nodes = make_nodes(MockChatModel(), embeddings, store, memory, settings, retriever=retriever)
     state = await nodes.retrieve({"query": "ThreadLocal"})
     assert state["citations"][0]["doc_id"] == "d"
 
@@ -121,15 +115,11 @@ async def test_retrieve_node_expands_neighbor_pages():
         Chunk("d", 1, "文档", "幻灯片 2", "ThreadLocal 内存泄漏"),
         Chunk("d", 2, "文档", "幻灯片 3", "ThreadLocal 页面三"),
     ]
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
     retriever = HybridRetriever(settings, embeddings, store)
     await retriever.rebuild()
     memory = InMemorySessionMemory(max_messages=4)
-    nodes = make_nodes(
-        MockChatModel(), embeddings, store, memory, settings, retriever=retriever
-    )
+    nodes = make_nodes(MockChatModel(), embeddings, store, memory, settings, retriever=retriever)
 
     state = await nodes.retrieve({"query": "ThreadLocal"})
 

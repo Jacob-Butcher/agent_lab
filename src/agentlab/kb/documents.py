@@ -72,9 +72,7 @@ class DocumentService:
             return await self._upload_markdown(filename, data, overwrite)
         return await self._upload_document(filename, data, overwrite, doc_id)
 
-    async def _upload_markdown(
-        self, filename: str, data: bytes, overwrite: bool
-    ) -> dict:
+    async def _upload_markdown(self, filename: str, data: bytes, overwrite: bool) -> dict:
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -87,9 +85,7 @@ class DocumentService:
         doc_id = self._resolve_markdown_doc_id(filename, data, post.metadata)
         if not DOC_ID_PATTERN.match(doc_id):
             raise KbError(400, DOC_ID_HINT)
-        title = str(
-            post.metadata.get("title") or Path(filename).stem or doc_id
-        )
+        title = str(post.metadata.get("title") or Path(filename).stem or doc_id)
         body = post.content.strip()
         if not body:
             raise KbError(400, "文档正文为空")
@@ -114,9 +110,7 @@ class DocumentService:
             post.metadata["doc_id"] = doc_id
             post.metadata.setdefault("title", title)
             vectors = await self._embed(chunks)
-            self.files.write_atomic(
-                self.files.upload_path(doc_id), frontmatter.dumps(post)
-            )
+            self.files.write_atomic(self.files.upload_path(doc_id), frontmatter.dumps(post))
             self.files.remove_stale_upload(doc_id)
             self.files.remove_source_files(doc_id)
             await self._save_index(doc_id, body, chunks, vectors)
@@ -130,9 +124,7 @@ class DocumentService:
             }
 
     @staticmethod
-    def _resolve_markdown_doc_id(
-        filename: str, data: bytes, metadata: Mapping[str, object]
-    ) -> str:
+    def _resolve_markdown_doc_id(filename: str, data: bytes, metadata: Mapping[str, object]) -> str:
         """解析 Markdown 的 doc_id：frontmatter 优先，否则用文件名规范化。
 
         frontmatter 显式写了 doc_id 时只做字符规范化（大写转小写、空格转
@@ -163,9 +155,7 @@ class DocumentService:
             if not doc_id_override:
                 raise KbError(400, DOC_ID_HINT)
         try:
-            kind, parsed = await asyncio.to_thread(
-                parse_document, filename, data, self.settings
-            )
+            kind, parsed = await asyncio.to_thread(parse_document, filename, data, self.settings)
             assembled = await assemble(parsed, self.ocr, self.settings)
         except ParseError as exc:
             logger.warning("document parse failed: %s: %s", filename, exc.detail)
@@ -206,9 +196,7 @@ class DocumentService:
                 raise KbError(409, f"doc_id 已存在：{doc_id}，是否覆盖？")
             vectors = await self._embed(chunks)
             self.files.write_atomic(self.files.upload_path(doc_id), text)
-            self.files.write_source(
-                doc_id, Path(filename).suffix.lower(), data, assembled.assets
-            )
+            self.files.write_source(doc_id, Path(filename).suffix.lower(), data, assembled.assets)
             self.files.remove_stale_upload(doc_id)
             await self._save_index(doc_id, body, chunks, vectors)
             await self._refresh_index()
@@ -253,9 +241,7 @@ class DocumentService:
             post = frontmatter.Post(body)
             post.metadata = metadata
             vectors = await self._embed(chunks)
-            self.files.write_atomic(
-                self.files.upload_path(doc_id), frontmatter.dumps(post)
-            )
+            self.files.write_atomic(self.files.upload_path(doc_id), frontmatter.dumps(post))
             self.files.remove_stale_upload(doc_id)
             await self._save_index(doc_id, body, chunks, vectors)
             await self._refresh_index()
@@ -283,13 +269,9 @@ class DocumentService:
                     upload_path.unlink()
                     self.files.remove_source_files(doc_id)
                     try:
-                        await self.store.replace_doc(
-                            doc.doc_id, doc.doc_hash, chunks, vectors
-                        )
+                        await self.store.replace_doc(doc.doc_id, doc.doc_hash, chunks, vectors)
                     except Exception as exc:
-                        raise KbError(
-                            502, "源文件已删除，索引回退失败，重启后会自动重建"
-                        ) from exc
+                        raise KbError(502, "源文件已删除，索引回退失败，重启后会自动重建") from exc
                     await self._refresh_index()
                     return {"doc_id": doc_id, "result": "reverted_to_builtin"}
                 upload_path.unlink()
@@ -311,9 +293,7 @@ class DocumentService:
         batch = self.settings.embed_batch_size
         try:
             for start in range(0, len(texts), batch):
-                vectors.extend(
-                    await self.embeddings.aembed_documents(texts[start : start + batch])
-                )
+                vectors.extend(await self.embeddings.aembed_documents(texts[start : start + batch]))
         except Exception as exc:
             raise KbError(502, "向量化失败，请检查 embedding 配置或稍后重试") from exc
         return vectors

@@ -55,9 +55,7 @@ class AdminTokenMiddleware:
         self.app = app
         self.token = token
 
-    async def __call__(
-        self, scope: Scope, receive: Receive, send: Send
-    ) -> None:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope.get("path", "").rstrip("/") == "/health":
             await self.app(scope, receive, send)
             return
@@ -68,9 +66,7 @@ class AdminTokenMiddleware:
             response = JSONResponse(
                 {"detail": "MCP 服务未启用，请配置 ADMIN_TOKEN"}, status_code=503
             )
-        elif not secrets.compare_digest(
-            supplied.encode("utf-8"), self.token.encode("utf-8")
-        ):
+        elif not secrets.compare_digest(supplied.encode("utf-8"), self.token.encode("utf-8")):
             response = JSONResponse(
                 {"detail": "无效的管理令牌"},
                 status_code=401,
@@ -211,22 +207,19 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
                 "expanded_queries": result.expanded_queries,
             }
         try:
-            with trace_attributes(
-                trace_name="mcp-answer", tags=["mcp"]
-            ), observation(
-                "mcp-answer",
-                model=getattr(services.chat, "model_name", None),
-                input=[{"role": "user", "content": question}],
-            ) as span:
+            with (
+                trace_attributes(trace_name="mcp-answer", tags=["mcp"]),
+                observation(
+                    "mcp-answer",
+                    model=getattr(services.chat, "model_name", None),
+                    input=[{"role": "user", "content": question}],
+                ) as span,
+            ):
                 answer = await answer_question(
                     services.chat, question, result.chunks, context=result.context
                 )
                 if span is not None:
-                    span.update(
-                        output=[
-                            {"role": "assistant", "content": answer or FAILED_ANSWER}
-                        ]
-                    )
+                    span.update(output=[{"role": "assistant", "content": answer or FAILED_ANSWER}])
         except Exception as exc:
             logger.warning("MCP answer generation failed", exc_info=True)
             raise ToolError("问答失败，请稍后重试") from exc
@@ -248,9 +241,7 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
         return {"documents": documents}
 
     @tool
-    async def get_document(
-        doc_id: str, max_chars: int | None = None
-    ) -> dict[str, Any]:
+    async def get_document(doc_id: str, max_chars: int | None = None) -> dict[str, Any]:
         """按 doc_id 获取文档标题、来源和 Markdown 正文。
 
         Args:
@@ -279,9 +270,7 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
     return mcp
 
 
-def create_mcp_app(
-    settings: Settings | None = None, services: Services | None = None
-) -> FastAPI:
+def create_mcp_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
     """构建 MCP FastAPI 应用；可注入 settings/services 便于测试。"""
     settings = settings or get_settings()
     configure_logging(settings)
