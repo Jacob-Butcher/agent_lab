@@ -145,6 +145,10 @@ uv run pytest -q          # 必须全绿
 
 ## 6. OpenSpec 工作流
 
+- 复杂需求先使用 `openspec:explore` 与用户沟通、澄清边界和验收标准，需求收敛后再建 change。
+- 简单需求可直接实现，不强制走 OpenSpec。判断标准：
+  - **复杂**：新增能力、跨模块/跨服务、涉及 API/数据模型/权限/架构，或需求存在歧义、影响范围不明确。
+  - **简单**：文案/注释、明确的单点修复、配置或文档调整、不改变行为的小重构。
 - 非平凡变更先建 `openspec/changes/<change-name>/`，包含 `proposal.md`、`design.md`、`specs/`、`tasks.md`。
 - OpenSpec 工件使用中文；结构标题与 `SHALL/MUST` 关键字保持英文。
 - 实现过程中逐项勾选 `tasks.md`；完成后运行：
