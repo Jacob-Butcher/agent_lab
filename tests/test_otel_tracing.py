@@ -1,4 +1,4 @@
-"""OTel 管线集成：FastAPI/MCP span、SSE 错误记录与跨进程上下文续接。"""
+"""OTel 管线集成：FastAPI span 与 SSE 错误记录。"""
 
 from __future__ import annotations
 
@@ -7,16 +7,12 @@ from types import SimpleNamespace
 import httpx
 import opentelemetry.trace as otel_trace
 import pytest
-from fastmcp import Client
-from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.util._once import Once
 
 import agentlab.app.main as main_module
-import agentlab.app.mcp_server as mcp_module
-from agentlab.app.mcp_server import McpState, build_mcp
-from agentlab.app.services import Services, build_services
+from agentlab.app.services import build_services
 from agentlab.core.config import Settings
 from agentlab.observability import (
     reset_observability,
@@ -74,14 +70,6 @@ def _server_spans(tracing, route: str):
     ]
     assert spans, [span.name for span in tracing.exporter.get_finished_spans()]
     return spans
-
-
-def _tool_server_spans(tracing):
-    return [
-        span
-        for span in tracing.exporter.get_finished_spans()
-        if span.kind == SpanKind.SERVER and span.attributes.get("mcp.method.name") == "tools/call"
-    ]
 
 
 def _client(app) -> httpx.AsyncClient:
@@ -147,57 +135,3 @@ async def test_main_lifespan_wires_observability(monkeypatch, tracing):
     assert events == ["setup", "shutdown"]
 
 
-async def _build_mcp(tracing) -> tuple[Services, object]:
-    services = await build_services(tracing.settings)
-    state = McpState(tracing.settings, services)
-    await state.mark_ready()
-    return services, build_mcp(tracing.settings, state)
-
-
-async def test_mcp_tool_call_emits_server_span(tracing):
-    services, mcp = await _build_mcp(tracing)
-    try:
-        async with Client(mcp) as client:
-            await client.call_tool("list_documents", {})
-
-        tracing.provider.force_flush()
-        spans = _tool_server_spans(tracing)
-        assert spans
-        span = spans[-1]
-        assert span.attributes["gen_ai.operation.name"] == "execute_tool"
-        assert span.attributes["gen_ai.tool.name"] == "list_documents"
-    finally:
-        await services.close()
-
-
-async def test_mcp_continues_traceparent(tracing):
-    services, mcp = await _build_mcp(tracing)
-    tracer = trace.get_tracer("otel-tracing-test")
-    try:
-        with tracer.start_as_current_span("upstream") as parent:
-            parent_trace_id = parent.get_span_context().trace_id
-            async with Client(mcp) as client:
-                await client.call_tool("list_documents", {})
-
-        tracing.provider.force_flush()
-        spans = _tool_server_spans(tracing)
-        assert spans
-        assert spans[-1].context.trace_id == parent_trace_id
-    finally:
-        await services.close()
-
-
-async def test_mcp_lifespan_wires_observability(monkeypatch, tracing):
-    events: list[str] = []
-    monkeypatch.setattr(mcp_module, "setup_observability", lambda settings: events.append("setup"))
-    monkeypatch.setattr(mcp_module, "shutdown_observability", lambda: events.append("shutdown"))
-
-    services = await build_services(tracing.settings)
-    app = mcp_module.create_mcp_app(tracing.settings, services)
-    try:
-        async with app.router.lifespan_context(app):
-            pass
-    finally:
-        await services.close()
-
-    assert events == ["setup", "shutdown"]

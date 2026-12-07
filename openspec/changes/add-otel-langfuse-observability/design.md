@@ -4,16 +4,16 @@
 
 当前状态与探索结论(详见会话探索记录与一次性实验):
 
-- **免费埋点已内置但未接通**:FastAPI 0.163 内置 `fastapi/telemetry`(SERVER span + endpoint/依赖/序列化子 span + 指标 + 异常日志,支持环境变量自动挂 OTLP exporter);FastMCP 4.2 / mcp 2.3 为每个 JSON-RPC 方法产出 SERVER span(含 `gen_ai.*` 属性)并从 `params._meta.traceparent` 提取上下文。三者默认走 no-op,只等真实 TracerProvider。实验 2/3 已在本机验证 span 产出与 traceparent 续接。
+- **免费埋点已内置但未接通**:FastAPI 0.163 内置 `fastapi/telemetry`(SERVER span + endpoint/依赖/序列化子 span + 指标 + 异常日志,支持环境变量自动挂 OTLP exporter)。默认走 no-op,只等真实 TracerProvider。实验已在本机验证 span 产出。
 - **LLM 层无 OTel**:langchain-core 1.8.5、langchain-openai、openai SDK、psycopg、httpx 均无 OTel 钩子;LangChain/LangGraph 的标准观测通道是 callbacks。实验 1 验证:`graph.astream(config={"callbacks":[...]})` 会传播到图节点内的裸 `chat.astream()/ainvoke()`,一处挂 handler 即覆盖 respond 与查询扩展。
 - **Langfuse SDK v5**(5.3.0)以 `opentelemetry-sdk`、`opentelemetry-exporter-otlp-proto-http` 为硬依赖;`LangfuseSpanProcessor` 默认仅导出 LLM 相关 span;到达 Langfuse 的每个 span 均为计费 observation;Langfuse 只接收 trace 信号(不收指标/日志)。
-- **现状代码事实**:全部外部 I/O 调用点已盘点(见 proposal);`chat.py` SSE `error` 分支吞掉异常(HTTP 恒 200);主应用与 MCP 进程互不调用,原设计 §11 的"主应用 HTTPX 调 MCP"假设不成立。
+- **现状代码事实**:全部外部 I/O 调用点已盘点(见 proposal);`chat.py` SSE `error` 分支吞掉异常(HTTP 恒 200)。
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- 两个进程各装配一个全局 TracerProvider,挂两个 span processor:Langfuse(LLM 视角)+ OTLP/HTTP(基础设施视角)
+- 主应用装配一个全局 TracerProvider,挂两个 span processor:Langfuse(LLM 视角)+ OTLP/HTTP(基础设施视角)
 - 聊天、评测两条 LLM 路径在 Langfuse 中可按 session/名称追溯
 - 未配置任何后端时零行为差异(no-op),配置只经环境变量
 - 观测层任何失败不冒泡到业务响应
@@ -32,7 +32,7 @@
 在一个全局 `TracerProvider` 上同时挂 `LangfuseSpanProcessor`(默认 LLM 过滤)与 `BatchSpanProcessor(OTLPSpanExporter)`(全量)。
 
 - 备选"Langfuse 隔离 provider":SDK 文档明确该模式存在孤儿 span 问题(HTTP 父 span 在另一个 provider),且父 span 过滤会破坏层级。
-- 备选"只装 Langfuse SDK":丢失 FastAPI/FastMCP 基础设施 span,违背"全链路"目标。
+- 备选"只装 Langfuse SDK":丢失 FastAPI 基础设施 span,违背"全链路"目标。
 - Langfuse 侧保持默认过滤,避免 HTTP/DB span 变成计费 observation;Jaeger 侧全量。
 
 ### D2:Langfuse 集成用官方 CallbackHandler + `propagate_attributes`,不引第三方自动埋点
@@ -51,11 +51,11 @@ with propagate_attributes(trace_name="chat-response", session_id=body.session_id
 
 - 备选 OpenLLMetry/OpenLIT 自动埋点:额外重依赖,且对 langchain-core 1.x 的适配需验证;官方 handler 路径零适配成本,实验 1 已验证传播语义。
 - `CallbackHandler()` 在 `propagate_attributes` 上下文内创建,自动继承 trace 上下文(官方 LangGraph cookbook 模式)。
-- 按 Langfuse best practices 补充:根 observation 显式设置用户消息/助手回答作为 trace I/O,`run_name` 命名 LangGraph 根链;trace 携带 `chat` 标签与 environment;评测与 MCP 的图外调用同样设置 I/O。
+- 按 Langfuse best practices 补充:根 observation 显式设置用户消息/助手回答作为 trace I/O,`run_name` 命名 LangGraph 根链;trace 携带 `chat` 标签与 environment;评测的图外调用同样设置 I/O。
 
 ### D3:基础设施 span 全部依赖内置 telemetry,零 instrumentation 包
 
-FastAPI、FastMCP/mcp 的 span 由内置模块产出;应用只负责"装配 provider + 允许环境变量自动挂 exporter"。
+FastAPI 的 span 由内置模块产出;应用只负责"装配 provider + 允许环境变量自动挂 exporter"。
 
 - FastAPI 走其内置 `FASTAPI_OTEL_AUTO_CONFIGURE=true` 路径在 lifespan 中自动配置;`telemetry` 构造参数保持默认。
   - 实现修正:provider 与 OTLP exporter 由 `observability` 模块统一装配(FastAPI 仅复用全局 provider),并显式传入 `telemetry={"auto_configure": False}`,避免环境变量再次注册 processor 造成重复导出。
@@ -70,7 +70,7 @@ FastAPI、FastMCP/mcp 的 span 由内置模块产出;应用只负责"装配 prov
 新增 `src/agentlab/observability/`:
 
 - `setup_observability(settings)`:进程内幂等(模块级标志位);`mock` 模式或未配置任何后端时直接返回 no-op,不创建 SDK 对象。
-- 装配顺序:在 `create_app`/`create_mcp_app` 的 lifespan 早期、services 装配之前调用。
+- 装配顺序:在 `create_app` 的 lifespan 早期、services 装配之前调用。
 - 进程退出时 `force_flush + shutdown`(复用 SDK atexit,长驻进程在 lifespan finally 中显式调用)。
 - `Settings` 新增 `langfuse_*`、`otel_*` 字段,全部默认空/关;`validate_runtime` 不因观测配置缺失而失败。
 

@@ -38,31 +38,8 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # 独立 MCP 进程：只读知识库，供 Claude Code / Cursor 等客户端接入。
-  mcp:
-    build: .
-    command: ["uvicorn", "agentlab.app.mcp_server:app", "--host", "0.0.0.0", "--port", "8082"]
-    env_file: .env
-    environment:
-      # 只读进程不参与入库：避免与 app 并发 ingest，也无需 Redis 会话。
-      INGEST_ON_STARTUP: "false"
-      MEMORY_BACKEND: memory
-    volumes:
-      - ./data/uploads:/app/data/uploads
-    ports:
-      - "8082:8082"
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/health', timeout=3)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-
   # 可选：本地 Jaeger，用于查看 OTLP/HTTP 链路。取消注释后，在 .env 设置
-  # OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 并重启 app / mcp。
+  # OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 并重启 app。
   # jaeger:
   #   image: jaegertracing/all-in-one:1.62
   #   environment:

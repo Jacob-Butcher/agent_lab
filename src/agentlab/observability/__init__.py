@@ -1,8 +1,8 @@
 """OpenTelemetry 装配：进程级 TracerProvider、OTLP/HTTP 与 Langfuse 导出。
 
 观测完全由配置驱动：未设置任何后端、显式禁用或 ``mock`` 模式下保持 no-op，
-与接入前行为一致。FastAPI 与 MCP 的内置埋点会自动复用这里设置的全局
-provider；Langfuse 通过同一 provider 上的 span processor 导出 LLM trace。
+与接入前行为一致。FastAPI 的内置埋点会自动复用这里设置的全局 provider；
+Langfuse 通过同一 provider 上的 span processor 导出 LLM trace。
 """
 
 from __future__ import annotations

@@ -5,7 +5,6 @@ import logging
 import pytest
 
 import agentlab.app.main as main_module
-import agentlab.app.mcp_server as mcp_module
 from agentlab.core.config import Settings
 from agentlab.core.logging_setup import configure_logging
 
@@ -36,13 +35,11 @@ def test_configure_logging_invalid_falls_back(caplog):
     assert "invalid LOG_LEVEL" in caplog.text
 
 
-def test_app_entrypoints_configure_logging(monkeypatch):
+def test_app_entrypoint_configure_logging(monkeypatch):
     calls: list[Settings] = []
     monkeypatch.setattr(main_module, "configure_logging", calls.append)
-    monkeypatch.setattr(mcp_module, "configure_logging", calls.append)
     settings = _settings(log_level="WARNING")
 
     main_module.create_app(settings=settings)
-    mcp_module.create_mcp_app(settings=settings)
 
-    assert calls == [settings, settings]
+    assert calls == [settings]

@@ -9,7 +9,6 @@ from contextlib import contextmanager
 import httpx
 import opentelemetry.trace as otel_trace
 import pytest
-from fastmcp import Client
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage
 from langfuse import Langfuse
@@ -18,12 +17,10 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.util._once import Once
 
 import agentlab.api.chat as chat_module
-import agentlab.app.mcp_server as mcp_module
 import agentlab.eval.judge as judge_module
 import agentlab.eval.run as run_module
 import agentlab.observability as obs
 from agentlab.app.main import create_app
-from agentlab.app.mcp_server import McpState, build_mcp
 from agentlab.app.services import build_services
 from agentlab.core.config import Settings
 from agentlab.core.models import Retrieved
@@ -287,41 +284,6 @@ async def test_langfuse_lite_receives_generation():
         obs.reset_observability()
         _reset_global_provider()
         _drain_langfuse_instances()
-
-
-async def test_mcp_answer_wraps_observation(monkeypatch):
-    record: list = []
-    trace_attributes, observation = _recording_helpers(record)
-    monkeypatch.setattr(mcp_module, "trace_attributes", trace_attributes)
-    monkeypatch.setattr(mcp_module, "observation", observation)
-
-    async def fake_answer(chat, question, rows, *, context=None):
-        return "A"
-
-    monkeypatch.setattr(mcp_module, "answer_question", fake_answer)
-
-    settings = _settings()
-    services = await build_services(settings)
-
-    async def fake_retrieve(*args, **kwargs):
-        return RetrievalResult(
-            chunks=[Retrieved("doc", 0, "标题", "小节", "正文", 0.9)],
-            citations=[],
-            context="ctx",
-        )
-
-    monkeypatch.setattr(services.kb, "retrieve_full", fake_retrieve)
-    state = McpState(settings, services)
-    await state.mark_ready()
-    mcp = build_mcp(settings, state)
-    try:
-        async with Client(mcp) as client:
-            result = await client.call_tool("ask_knowledge_base", {"question": "Q"})
-        assert result.data["answer"] == "A"
-        assert ("trace", "mcp-answer") in record
-        assert any(entry[0] == "observation" and entry[1] == "mcp-answer" for entry in record)
-    finally:
-        await services.close()
 
 
 async def test_fallback_judge_wraps_judge_calls(monkeypatch):

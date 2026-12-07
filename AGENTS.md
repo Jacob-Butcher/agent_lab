@@ -5,10 +5,8 @@
 ## 1. 项目概览
 
 - Python 3.12（`>=3.12,<3.13`），使用 `uv` 管理依赖与虚拟环境。
-- 技术栈：FastAPI + SSE、LangGraph、FastMCP、PostgreSQL/pgvector、Redis；支持 `MODEL_PROVIDER=mock` 的本地离线模式。
-- 两个入口：
-  - HTTP 主应用：`agentlab.app.main:app`（容器内 8080，compose 映射 8081）
-  - 独立 MCP 进程：`agentlab.app.mcp_server:app`（8082）
+- 技术栈：FastAPI + SSE、LangGraph、PostgreSQL/pgvector、Redis；支持 `MODEL_PROVIDER=mock` 的本地离线模式。
+- 进程入口：HTTP 主应用 `agentlab.app.main:app`（容器内 8080，compose 映射 8081）。
 - 目录职责见 `README.md` 的「代码结构」，新增代码放到对应包，不要堆在根目录。
 
 ## 2. 常用命令
@@ -43,7 +41,7 @@ curl -s localhost:8081/health
 ### 3.2 分层与依赖方向
 
 ```
-api / app.mcp_server  →  app.services  →  graph / rag / kb / eval
+api  →  app.services  →  graph / rag / kb / eval
                               ↓
                    core.llm / core.memory / app.bootstrap
         core.config / core.models / observability（横切）
@@ -65,7 +63,7 @@ api / app.mcp_server  →  app.services  →  graph / rag / kb / eval
 ### 3.4 错误与可观测性
 
 - 业务错误使用 `KbError` / `ToolError` 等既有类型；不要向客户端泄露堆栈、SQL、内部路径。
-- 新增外部调用（LLM、HTTP、MCP 工具）时，优先复用 `agentlab.observability` 的 `trace_attributes` / `observation` / `langfuse_callback`。
+- 新增外部调用（LLM、HTTP、工具）时，优先复用 `agentlab.observability` 的 `trace_attributes` / `observation` / `langfuse_callback`。
 - 观测必须满足「未配置即 no-op」：没有 Langfuse/OTLP 配置或 `MODEL_PROVIDER=mock` 时行为与接入前一致，且观测层异常不得阻塞业务。
 
 ## 4. 分支与提交规范

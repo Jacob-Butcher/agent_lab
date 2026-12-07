@@ -25,7 +25,6 @@ dependencies = [
     "httpx>=0.28,<1",
     "jieba>=0.42.1",
     "rank-bm25>=0.2.2",
-    "fastmcp==4.2.6",
     "opentelemetry-sdk>=1.45,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.45,<2",
     "langfuse>=5.3,<6",
