@@ -21,6 +21,12 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from agentlab.config import Settings, get_settings
 from agentlab.eval.answers import answer_question
 from agentlab.kb import KbError
+from agentlab.observability import (
+    observation,
+    setup_observability,
+    shutdown_observability,
+    trace_attributes,
+)
 from agentlab.services import Services, build_services
 
 logger = logging.getLogger(__name__)
@@ -204,9 +210,22 @@ def build_mcp(settings: Settings, state: McpState) -> FastMCP:
                 "expanded_queries": result.expanded_queries,
             }
         try:
-            answer = await answer_question(
-                services.chat, question, result.chunks, context=result.context
-            )
+            with trace_attributes(
+                trace_name="mcp-answer", tags=["mcp"]
+            ), observation(
+                "mcp-answer",
+                model=getattr(services.chat, "model_name", None),
+                input=[{"role": "user", "content": question}],
+            ) as span:
+                answer = await answer_question(
+                    services.chat, question, result.chunks, context=result.context
+                )
+                if span is not None:
+                    span.update(
+                        output=[
+                            {"role": "assistant", "content": answer or FAILED_ANSWER}
+                        ]
+                    )
         except Exception as exc:
             logger.warning("MCP answer generation failed", exc_info=True)
             raise ToolError("问答失败，请稍后重试") from exc
@@ -270,6 +289,7 @@ def create_mcp_app(
 
     @asynccontextmanager
     async def app_lifespan(app: FastAPI):
+        setup_observability(settings)
         if state.services is None:
             state.services = await build_services(settings)
             state.owned = True
@@ -279,6 +299,7 @@ def create_mcp_app(
         finally:
             if state.owned and state.services is not None:
                 await state.services.close()
+            shutdown_observability()
 
     combined = combine_lifespans(app_lifespan, mcp_app.lifespan)
 
@@ -294,6 +315,8 @@ def create_mcp_app(
         title="Agent Lab MCP",
         lifespan=lifespan,
         routes=[*mcp_app.routes],
+        # 导出器由 agentlab.observability 统一装配，避免重复注册 OTLP processor。
+        telemetry={"auto_configure": False},
     )
     app.add_middleware(AdminTokenMiddleware, token=settings.admin_token)
 

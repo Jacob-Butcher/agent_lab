@@ -5,9 +5,12 @@ import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
+from agentlab.observability import langfuse_callback, observation, trace_attributes
 from agentlab.services import Services
 
 
@@ -67,26 +70,58 @@ def create_router() -> APIRouter:
             answer = ""
             try:
                 async with lock:
-                    async for mode, payload in services.graph.astream(
-                        {"query": body.message, "session_id": body.session_id},
-                        stream_mode=["messages", "updates"],
+                    with trace_attributes(
+                        trace_name="chat-response",
+                        session_id=body.session_id,
+                        tags=["chat"],
                     ):
-                        if mode == "messages":
-                            chunk, metadata = payload
-                            if metadata.get("langgraph_node") == "respond":
-                                text = _chunk_text(chunk.content)
-                                if text:
-                                    yield _sse("token", {"text": text})
-                        elif mode == "updates":
-                            for node, update in payload.items():
-                                if node == "retrieve":
-                                    citations = update.get("citations", [])
-                                    for citation in citations:
-                                        yield _sse("citation", citation)
-                                if node == "respond":
-                                    answer = update.get("answer", "")
+                        handler = langfuse_callback()
+                        config = (
+                            {
+                                "callbacks": [handler],
+                                "run_name": "handle-chat-message",
+                            }
+                            if handler is not None
+                            else None
+                        )
+                        with observation(
+                            "chat-response",
+                            as_type="span",
+                            input=[{"role": "user", "content": body.message}],
+                        ) as root:
+                            async for mode, payload in services.graph.astream(
+                                {"query": body.message, "session_id": body.session_id},
+                                stream_mode=["messages", "updates"],
+                                config=config,
+                            ):
+                                if mode == "messages":
+                                    chunk, metadata = payload
+                                    if metadata.get("langgraph_node") == "respond":
+                                        text = _chunk_text(chunk.content)
+                                        if text:
+                                            yield _sse("token", {"text": text})
+                                elif mode == "updates":
+                                    for node, update in payload.items():
+                                        if node == "retrieve":
+                                            citations = update.get("citations", [])
+                                            for citation in citations:
+                                                yield _sse("citation", citation)
+                                        if node == "respond":
+                                            answer = update.get("answer", "")
+                            if root is not None:
+                                root.update(
+                                    output=[{"role": "assistant", "content": answer}]
+                                )
                 yield _sse("done", {"answer": answer, "citations": citations})
-            except Exception:
+            except Exception as exc:
+                # SSE 兜底保持 HTTP 200，但要把失败写入当前请求 span，
+                # 否则基础设施侧无法按错误过滤本轮对话。
+                span = trace.get_current_span()
+                if span.is_recording():
+                    summary = str(exc)[:200]
+                    span.set_attribute("error.type", type(exc).__name__)
+                    span.set_attribute("error.message", summary)
+                    span.set_status(Status(StatusCode.ERROR, summary))
                 yield _sse(
                     "error",
                     {"code": "internal_error", "message": "服务暂时不可用，请稍后重试。"},
