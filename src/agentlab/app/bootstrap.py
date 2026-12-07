@@ -5,8 +5,8 @@ import asyncio
 from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 
-from agentlab.config import Settings
-from agentlab.memory import InMemorySessionMemory, RedisSessionMemory, SessionMemory
+from agentlab.core.config import Settings
+from agentlab.core.memory import InMemorySessionMemory, RedisSessionMemory, SessionMemory
 from agentlab.rag.store import ChunkStore, InMemoryChunkStore, PGChunkStore
 
 
@@ -39,9 +39,7 @@ async def build_backends(settings: Settings) -> tuple[ChunkStore, SessionMemory]
     # mock 或显式 memory 后端时全部走内存，便于测试与本地运行。
     if settings.is_mock or settings.store_backend == "memory":
         store: ChunkStore = InMemoryChunkStore()
-        memory: SessionMemory = InMemorySessionMemory(
-            max_messages=settings.max_history_messages
-        )
+        memory: SessionMemory = InMemorySessionMemory(max_messages=settings.max_history_messages)
     else:
         pool = AsyncConnectionPool(
             settings.postgres_dsn,

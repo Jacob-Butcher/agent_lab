@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParseError
 from agentlab.parsing.pptx import parse_pptx
 from tests.docgen import make_empty_pptx, make_pptx
@@ -15,10 +15,7 @@ def test_parse_pptx_slides_table_and_image():
     pages = [block.text for block in doc.blocks if block.kind == "page"]
     assert pages == ["幻灯片 1"]
     assert any("退款 3 到 7" in block.text for block in doc.blocks)
-    assert any(
-        block.kind == "table" and "| 类型 | 时效 |" in block.text
-        for block in doc.blocks
-    )
+    assert any(block.kind == "table" and "| 类型 | 时效 |" in block.text for block in doc.blocks)
     images = [block for block in doc.blocks if block.kind == "image"]
     assert images and images[0].image
     assert images[0].image_ext == "png"
@@ -96,9 +93,7 @@ def test_parse_pptx_rejects_empty_and_corrupt():
 def test_parse_pptx_placeholder_picture():
     from tests.docgen import make_pptx_with_placeholder_picture
 
-    doc = parse_pptx(
-        "template.pptx", make_pptx_with_placeholder_picture(), _settings()
-    )
+    doc = parse_pptx("template.pptx", make_pptx_with_placeholder_picture(), _settings())
     images = [block for block in doc.blocks if block.kind == "image"]
     assert images and images[0].image_ext == "png"
 

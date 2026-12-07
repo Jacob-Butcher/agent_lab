@@ -250,9 +250,7 @@ def make_pptx() -> bytes:
     presentation = Presentation()
     slide = presentation.slides.add_slide(presentation.slide_layouts[5])
     slide.shapes.title.text = "售后培训"
-    box = slide.shapes.add_textbox(
-        PptxInches(1), PptxInches(1), PptxInches(4), PptxInches(1)
-    )
+    box = slide.shapes.add_textbox(PptxInches(1), PptxInches(1), PptxInches(4), PptxInches(1))
     box.text_frame.text = "退款 3 到 7 个工作日到账。"
     table = slide.shapes.add_table(
         2, 2, PptxInches(1), PptxInches(2.5), PptxInches(4), PptxInches(1)
@@ -342,10 +340,7 @@ def table_to_markdown(rows: list[list[str | None]]) -> str:
     cleaned: list[list[str]] = []
     for row in rows:
         cells = [
-            ("" if cell is None else str(cell))
-            .replace("|", "\\|")
-            .replace("\n", "<br>")
-            .strip()
+            ("" if cell is None else str(cell)).replace("|", "\\|").replace("\n", "<br>").strip()
             for cell in row
         ]
         if any(cells):
@@ -571,9 +566,7 @@ def _title(metadata: dict | None, filename: str) -> str:
     return Path(filename).stem
 
 
-def _parse_pages(
-    pdf, filename: str, settings: Settings
-) -> ParsedDocument:
+def _parse_pages(pdf, filename: str, settings: Settings) -> ParsedDocument:
     if len(pdf.pages) > settings.max_doc_pages:
         raise ParseError(f"PDF 页数超过 {settings.max_doc_pages} 页限制", 413)
     blocks: list[Block] = []
@@ -582,10 +575,7 @@ def _parse_pages(
         text = clean_text(page.extract_text() or "")
         tables = [
             markdown
-            for markdown in (
-                table_to_markdown(rows)
-                for rows in (page.extract_tables() or [])
-            )
+            for markdown in (table_to_markdown(rows) for rows in (page.extract_tables() or []))
             if markdown
         ]
         if not text and not tables:
@@ -1142,9 +1132,7 @@ class Assembled:
     assets: list[Asset]
 
 
-async def assemble(
-    document: ParsedDocument, ocr: ImageOcr | None, settings: Settings
-) -> Assembled:
+async def assemble(document: ParsedDocument, ocr: ImageOcr | None, settings: Settings) -> Assembled:
     parts: list[str] = []
     assets: list[Asset] = []
     seen: set[str] = set()
@@ -1205,9 +1193,7 @@ PARSERS = {
 }
 
 
-def parse_document(
-    filename: str, data: bytes, settings: Settings
-) -> tuple[str, ParsedDocument]:
+def parse_document(filename: str, data: bytes, settings: Settings) -> tuple[str, ParsedDocument]:
     kind = detect_format(filename, data, settings)
     parser = PARSERS.get(kind)
     if parser is None:
@@ -1356,40 +1342,38 @@ from agentlab.parsing.images import ImageOcr, build_ocr
 新增二进制原子写与源文件辅助方法（放在 `_write_atomic` 之后）：
 
 ```python
-    @staticmethod
-    def _write_bytes_atomic(path: Path, data: bytes) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp"
-        )
+@staticmethod
+def _write_bytes_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, path)
+    finally:
         try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(data)
-            os.replace(tmp, path)
-        finally:
-            try:
-                os.unlink(tmp)
-            except FileNotFoundError:
-                pass
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
 
-    def _write_source(
-        self, doc_id: str, suffix: str, data: bytes, assets: list[Asset]
-    ) -> None:
-        raw_dir = self.upload_dir / ".raw"
-        self._write_bytes_atomic(raw_dir / f"{doc_id}{suffix}", data)
-        asset_dir = self.upload_dir / ".assets" / doc_id
-        shutil.rmtree(asset_dir, ignore_errors=True)
-        if assets:
-            asset_dir.mkdir(parents=True, exist_ok=True)
-            for asset in assets:
-                (asset_dir / asset.name).write_bytes(asset.data)
 
-    def _remove_source_files(self, doc_id: str) -> None:
-        raw_dir = self.upload_dir / ".raw"
-        if raw_dir.is_dir():
-            for path in raw_dir.glob(f"{doc_id}.*"):
-                path.unlink(missing_ok=True)
-        shutil.rmtree(self.upload_dir / ".assets" / doc_id, ignore_errors=True)
+def _write_source(self, doc_id: str, suffix: str, data: bytes, assets: list[Asset]) -> None:
+    raw_dir = self.upload_dir / ".raw"
+    self._write_bytes_atomic(raw_dir / f"{doc_id}{suffix}", data)
+    asset_dir = self.upload_dir / ".assets" / doc_id
+    shutil.rmtree(asset_dir, ignore_errors=True)
+    if assets:
+        asset_dir.mkdir(parents=True, exist_ok=True)
+        for asset in assets:
+            (asset_dir / asset.name).write_bytes(asset.data)
+
+
+def _remove_source_files(self, doc_id: str) -> None:
+    raw_dir = self.upload_dir / ".raw"
+    if raw_dir.is_dir():
+        for path in raw_dir.glob(f"{doc_id}.*"):
+            path.unlink(missing_ok=True)
+    shutil.rmtree(self.upload_dir / ".assets" / doc_id, ignore_errors=True)
 ```
 
 把现有 `upload` 拆成三个方法：`upload` 负责大小检查与分派；`_upload_markdown` 保留原有 md 逻辑（响应增加 `format`）；`_upload_document` 处理解析型文档。
@@ -1416,103 +1400,98 @@ from agentlab.parsing.images import ImageOcr, build_ocr
 `_upload_markdown` 的完整实现如下（此后接 `_upload_document`）：
 
 ```python
-    async def _upload_markdown(
-        self, filename: str, data: bytes, overwrite: bool
-    ) -> dict:
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise KbError(400, "文件必须是 UTF-8 编码") from exc
+async def _upload_markdown(self, filename: str, data: bytes, overwrite: bool) -> dict:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise KbError(400, "文件必须是 UTF-8 编码") from exc
 
-        try:
-            post = frontmatter.loads(text)
-        except Exception as exc:
-            raise KbError(400, "frontmatter 解析失败，请检查 YAML 格式") from exc
-        doc_id = str(post.metadata.get("doc_id") or Path(filename).stem)
-        if not DOC_ID_PATTERN.match(doc_id):
-            raise KbError(
-                400, "doc_id 只能包含小写字母、数字、点、下划线、短横线，且不超过 64 字符"
-            )
-        title = str(post.metadata.get("title") or doc_id)
-        body = post.content.strip()
-        if not body:
-            raise KbError(400, "文档正文为空")
+    try:
+        post = frontmatter.loads(text)
+    except Exception as exc:
+        raise KbError(400, "frontmatter 解析失败，请检查 YAML 格式") from exc
+    doc_id = str(post.metadata.get("doc_id") or Path(filename).stem)
+    if not DOC_ID_PATTERN.match(doc_id):
+        raise KbError(400, "doc_id 只能包含小写字母、数字、点、下划线、短横线，且不超过 64 字符")
+    title = str(post.metadata.get("title") or doc_id)
+    body = post.content.strip()
+    if not body:
+        raise KbError(400, "文档正文为空")
 
-        async with self._lock:
-            existing = self._file_index().get(doc_id)
-            if existing and not overwrite:
-                raise KbError(409, f"doc_id 已存在：{doc_id}，是否覆盖？")
-            chunks = list(split_markdown(body, doc_id, title))
-            if not chunks:
-                raise KbError(400, "文档切块后为空")
-
-            post.content = body
-            post.metadata["doc_id"] = doc_id
-            post.metadata.setdefault("title", title)
-            vectors = await self._embed(chunks)
-            self._write_atomic(self._upload_path(doc_id), frontmatter.dumps(post))
-            self._remove_stale_upload(doc_id)
-            self._remove_source_files(doc_id)
-            await self._save_index(doc_id, body, chunks, vectors)
-            return {
-                "doc_id": doc_id,
-                "title": title,
-                "chunks": len(chunks),
-                "source": "uploads",
-                "format": "md",
-            }
-
-    async def _upload_document(
-        self,
-        filename: str,
-        data: bytes,
-        overwrite: bool,
-        doc_id_override: str | None,
-    ) -> dict:
-        try:
-            kind, parsed = await asyncio.to_thread(
-                parse_document, filename, data, self.settings
-            )
-            assembled = await assemble(parsed, self.ocr, self.settings)
-        except ParseError as exc:
-            raise KbError(exc.status, exc.detail) from exc
-        except Exception as exc:
-            raise KbError(400, "文档解析失败") from exc
-
-        doc_id = doc_id_override or f"{kind}-{sha256_bytes(data)[:10]}"
-        if not DOC_ID_PATTERN.match(doc_id):
-            raise KbError(400, "doc_id 不合法")
-        title = parsed.title or Path(filename).stem
-        body = assembled.markdown
+    async with self._lock:
+        existing = self._file_index().get(doc_id)
+        if existing and not overwrite:
+            raise KbError(409, f"doc_id 已存在：{doc_id}，是否覆盖？")
         chunks = list(split_markdown(body, doc_id, title))
         if not chunks:
             raise KbError(400, "文档切块后为空")
 
-        post = frontmatter.Post(body)
-        post.metadata = {
+        post.content = body
+        post.metadata["doc_id"] = doc_id
+        post.metadata.setdefault("title", title)
+        vectors = await self._embed(chunks)
+        self._write_atomic(self._upload_path(doc_id), frontmatter.dumps(post))
+        self._remove_stale_upload(doc_id)
+        self._remove_source_files(doc_id)
+        await self._save_index(doc_id, body, chunks, vectors)
+        return {
             "doc_id": doc_id,
             "title": title,
-            "source_format": kind,
-            "source_file": Path(filename).name,
+            "chunks": len(chunks),
+            "source": "uploads",
+            "format": "md",
         }
-        text = frontmatter.dumps(post)
 
-        async with self._lock:
-            existing = self._file_index().get(doc_id)
-            if existing and not overwrite:
-                raise KbError(409, f"doc_id 已存在：{doc_id}，是否覆盖？")
-            vectors = await self._embed(chunks)
-            self._write_atomic(self._upload_path(doc_id), text)
-            self._write_source(doc_id, Path(filename).suffix.lower(), data, assembled.assets)
-            self._remove_stale_upload(doc_id)
-            await self._save_index(doc_id, body, chunks, vectors)
-            return {
-                "doc_id": doc_id,
-                "title": title,
-                "chunks": len(chunks),
-                "source": "uploads",
-                "format": kind,
-            }
+
+async def _upload_document(
+    self,
+    filename: str,
+    data: bytes,
+    overwrite: bool,
+    doc_id_override: str | None,
+) -> dict:
+    try:
+        kind, parsed = await asyncio.to_thread(parse_document, filename, data, self.settings)
+        assembled = await assemble(parsed, self.ocr, self.settings)
+    except ParseError as exc:
+        raise KbError(exc.status, exc.detail) from exc
+    except Exception as exc:
+        raise KbError(400, "文档解析失败") from exc
+
+    doc_id = doc_id_override or f"{kind}-{sha256_bytes(data)[:10]}"
+    if not DOC_ID_PATTERN.match(doc_id):
+        raise KbError(400, "doc_id 不合法")
+    title = parsed.title or Path(filename).stem
+    body = assembled.markdown
+    chunks = list(split_markdown(body, doc_id, title))
+    if not chunks:
+        raise KbError(400, "文档切块后为空")
+
+    post = frontmatter.Post(body)
+    post.metadata = {
+        "doc_id": doc_id,
+        "title": title,
+        "source_format": kind,
+        "source_file": Path(filename).name,
+    }
+    text = frontmatter.dumps(post)
+
+    async with self._lock:
+        existing = self._file_index().get(doc_id)
+        if existing and not overwrite:
+            raise KbError(409, f"doc_id 已存在：{doc_id}，是否覆盖？")
+        vectors = await self._embed(chunks)
+        self._write_atomic(self._upload_path(doc_id), text)
+        self._write_source(doc_id, Path(filename).suffix.lower(), data, assembled.assets)
+        self._remove_stale_upload(doc_id)
+        await self._save_index(doc_id, body, chunks, vectors)
+        return {
+            "doc_id": doc_id,
+            "title": title,
+            "chunks": len(chunks),
+            "source": "uploads",
+            "format": kind,
+        }
 ```
 
 在 `delete` 中，两个删除分支的 `upload_path.unlink()` 之后都增加：
@@ -1602,8 +1581,6 @@ async def test_upload_txt_with_optional_doc_id(tmp_path):
         assert response.json()["format"] == "txt"
     finally:
         await services.close()
-
-
 ```
 
 - [ ] **Step 3: 运行确认失败**
@@ -1622,19 +1599,17 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 上传端点改为：
 
 ```python
-    @router.post("/docs", status_code=201)
-    async def upload_doc(
-        kb: Admin,
-        file: Annotated[UploadFile, File()],
-        overwrite: bool = False,
-        doc_id: Annotated[str | None, Form()] = None,
-    ):
-        if not file.filename:
-            raise KbError(400, "缺少文件名")
-        data = await file.read(kb.settings.max_upload_bytes + 1)
-        return await kb.upload(
-            file.filename, data, overwrite=overwrite, doc_id=doc_id
-        )
+@router.post("/docs", status_code=201)
+async def upload_doc(
+    kb: Admin,
+    file: Annotated[UploadFile, File()],
+    overwrite: bool = False,
+    doc_id: Annotated[str | None, Form()] = None,
+):
+    if not file.filename:
+        raise KbError(400, "缺少文件名")
+    data = await file.read(kb.settings.max_upload_bytes + 1)
+    return await kb.upload(file.filename, data, overwrite=overwrite, doc_id=doc_id)
 ```
 
 - [ ] **Step 5: 运行确认通过**

@@ -26,9 +26,7 @@ class EvalJob:
     message: str = ""
     result: dict[str, Any] | None = None
     error: str | None = None
-    created_at: str = field(
-        default_factory=lambda: datetime.now(UTC).isoformat()
-    )
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
         """转为可序列化的字典，供接口返回。"""
@@ -126,8 +124,6 @@ class EvalJobManager:
     def _prune(self) -> None:
         if len(self._jobs) <= self._max_jobs:
             return
-        finished = [
-            job for job in self._jobs.values() if job.status in {"done", "error"}
-        ]
+        finished = [job for job in self._jobs.values() if job.status in {"done", "error"}]
         for job in finished[: len(self._jobs) - self._max_jobs]:
             self._jobs.pop(job.id, None)

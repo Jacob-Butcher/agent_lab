@@ -1,6 +1,6 @@
-from agentlab.config import Settings
-from agentlab.llm import HashEmbeddings
-from agentlab.models import Chunk
+from agentlab.core.config import Settings
+from agentlab.core.llm import HashEmbeddings
+from agentlab.core.models import Chunk
 from agentlab.rag.hybrid import HybridRetriever, tokenize
 from agentlab.rag.store import InMemoryChunkStore
 
@@ -77,14 +77,10 @@ async def test_hybrid_disabled_matches_plain_retrieval():
 async def test_rebuild_sees_new_chunks():
     store = await _store({"a": "旧内容"})
     embeddings = HashEmbeddings(16)
-    retriever = HybridRetriever(
-        _settings(), embeddings, store, expander=None, reranker=None
-    )
+    retriever = HybridRetriever(_settings(), embeddings, store, expander=None, reranker=None)
     await retriever.rebuild()
     chunk = Chunk("new", 0, "新", "章节", "ThreadLocal 专用文档")
-    await store.replace_doc(
-        "new", "h", [chunk], [embeddings.embed_query(chunk.content)]
-    )
+    await store.replace_doc("new", "h", [chunk], [embeddings.embed_query(chunk.content)])
     await retriever.rebuild()
     result = await retriever.retrieve("ThreadLocal", top_k=5, threshold=0.0)
     assert any(row.doc_id == "new" for row in result.chunks)
@@ -127,22 +123,16 @@ class ExplodingReranker:
 
 
 async def test_rerank_exception_keeps_fused_order():
-    store = await _store(
-        {"a": "退款 3 到 7 个工作日", "b": "发票规则"}
-    )
+    store = await _store({"a": "退款 3 到 7 个工作日", "b": "发票规则"})
     embeddings = HashEmbeddings(16)
     baseline = HybridRetriever(_settings(), embeddings, store)
     await baseline.rebuild()
     expected = await baseline.retrieve("退款", top_k=2, threshold=0.0)
 
-    retriever = HybridRetriever(
-        _settings(), embeddings, store, reranker=ExplodingReranker()
-    )
+    retriever = HybridRetriever(_settings(), embeddings, store, reranker=ExplodingReranker())
     await retriever.rebuild()
     result = await retriever.retrieve("退款", top_k=2, threshold=0.0)
-    assert [r.doc_id for r in result.chunks] == [
-        r.doc_id for r in expected.chunks
-    ]
+    assert [r.doc_id for r in result.chunks] == [r.doc_id for r in expected.chunks]
     assert "+rerank" not in result.mode
 
 
@@ -188,7 +178,7 @@ class FixedDenseStore(InMemoryChunkStore):
 
 
 async def test_both_routes_outrank_single_route():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     store = FixedDenseStore(
         [
@@ -199,24 +189,20 @@ async def test_both_routes_outrank_single_route():
     embeddings = HashEmbeddings(16)
     for doc_id, text in (("a", "发票规则"), ("b", "ThreadLocal 内存泄漏")):
         chunk = Chunk(doc_id, 0, doc_id, "章节", text)
-        await store.replace_doc(
-            doc_id, doc_id, [chunk], [embeddings.embed_query(text)]
-        )
+        await store.replace_doc(doc_id, doc_id, [chunk], [embeddings.embed_query(text)])
     hybrid = HybridRetriever(_settings(rag_bm25_weight=0.4), embeddings, store)
     await hybrid.rebuild()
     result = await hybrid.retrieve("ThreadLocal", top_k=2, threshold=0.0)
     assert result.chunks[0].doc_id == "b"
 
-    dense_only = HybridRetriever(
-        _settings(rag_bm25_weight=0.0), embeddings, store
-    )
+    dense_only = HybridRetriever(_settings(rag_bm25_weight=0.0), embeddings, store)
     await dense_only.rebuild()
     result = await dense_only.retrieve("ThreadLocal", top_k=2, threshold=0.0)
     assert result.chunks[0].doc_id == "a"
 
 
 async def test_adjacent_primary_pages_are_not_duplicated_as_neighbors():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", index, "D", f"幻灯片 {index + 1}", f"第 {index + 1} 页内容")
@@ -237,14 +223,10 @@ async def test_adjacent_primary_pages_are_not_duplicated_as_neighbors():
         ]
     )
     embeddings = HashEmbeddings(16)
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
     retriever = HybridRetriever(_settings(), embeddings, store)
     await retriever.rebuild()
-    result = await retriever.retrieve(
-        "第 2 页内容", top_k=3, threshold=0.0, expand_neighbors=True
-    )
+    result = await retriever.retrieve("第 2 页内容", top_k=3, threshold=0.0, expand_neighbors=True)
     assert len(result.chunks) == 3
     related = [item for item in result.citations if item.get("related")]
     assert {item["heading"] for item in related} == {"幻灯片 1", "幻灯片 5"}
@@ -253,7 +235,7 @@ async def test_adjacent_primary_pages_are_not_duplicated_as_neighbors():
 
 
 async def test_unrelated_neighbor_page_is_gated_out():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1", "完全无关的封面设计"),
@@ -263,20 +245,16 @@ async def test_unrelated_neighbor_page_is_gated_out():
     primary = Retrieved("d", 1, "D", "幻灯片 2", "ThreadLocal 内存泄漏", 0.9)
     store = FixedDenseStore([primary])
     embeddings = HashEmbeddings(16)
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
     retriever = HybridRetriever(_settings(), embeddings, store)
     await retriever.rebuild()
-    result = await retriever.retrieve(
-        "ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    result = await retriever.retrieve("ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True)
     assert len(result.citations) == 1
     assert "neighbors" not in result.mode
 
 
 async def test_noise_filter_does_not_match_technical_titles():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1 / Reference Types", "ThreadLocal 引用"),
@@ -286,21 +264,17 @@ async def test_noise_filter_does_not_match_technical_titles():
     primary = Retrieved("d", 1, "D", "幻灯片 2", "ThreadLocal 内存泄漏", 0.9)
     store = FixedDenseStore([primary])
     embeddings = HashEmbeddings(16)
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
     retriever = HybridRetriever(_settings(), embeddings, store)
     await retriever.rebuild()
-    result = await retriever.retrieve(
-        "ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    result = await retriever.retrieve("ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True)
     related = {item["heading"] for item in result.citations if item.get("related")}
     assert "幻灯片 1 / Reference Types" in related
     assert "幻灯片 3 / 目录服务设计" in related
 
 
 async def test_zero_min_overlap_disables_lexical_gate():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1", "完全无关内容"),
@@ -309,21 +283,15 @@ async def test_zero_min_overlap_disables_lexical_gate():
     primary = Retrieved("d", 1, "D", "幻灯片 2", "ThreadLocal 内存泄漏", 0.9)
     store = FixedDenseStore([primary])
     embeddings = HashEmbeddings(16)
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
-    retriever = HybridRetriever(
-        _settings(rag_neighbor_min_overlap=0.0), embeddings, store
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
+    retriever = HybridRetriever(_settings(rag_neighbor_min_overlap=0.0), embeddings, store)
     await retriever.rebuild()
-    result = await retriever.retrieve(
-        "ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    result = await retriever.retrieve("ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True)
     assert any(item.get("related") for item in result.citations)
 
 
 async def test_noise_page_is_gated_out():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1 / 目录：", "ThreadLocal 目录"),
@@ -332,19 +300,15 @@ async def test_noise_page_is_gated_out():
     primary = Retrieved("d", 1, "D", "幻灯片 2", "ThreadLocal 内存泄漏", 0.9)
     store = FixedDenseStore([primary])
     embeddings = HashEmbeddings(16)
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
     retriever = HybridRetriever(_settings(), embeddings, store)
     await retriever.rebuild()
-    result = await retriever.retrieve(
-        "ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    result = await retriever.retrieve("ThreadLocal", top_k=1, threshold=0.0, expand_neighbors=True)
     assert len(result.citations) == 1
 
 
 async def test_neighbor_page_chunks_are_merged_without_overlap():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     marker = "这是切块重叠产生的重复文本" * 3
     chunks = [
@@ -355,9 +319,7 @@ async def test_neighbor_page_chunks_are_merged_without_overlap():
     primary = Retrieved("d", 2, "D", "幻灯片 2", "主命中内容", 0.9)
     store = FixedDenseStore([primary])
     embeddings = HashEmbeddings(16)
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
     retriever = HybridRetriever(_settings(), embeddings, store)
     await retriever.rebuild()
     result = await retriever.retrieve(
@@ -370,7 +332,7 @@ async def test_neighbor_page_chunks_are_merged_without_overlap():
 
 
 async def test_neighbor_expansion_adds_adjacent_pages():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1", "第 1 页内容"),
@@ -380,9 +342,7 @@ async def test_neighbor_expansion_adds_adjacent_pages():
     primary = Retrieved("d", 1, "D", "幻灯片 2", "第 2 页内容", 0.9)
     store = FixedDenseStore([primary])
     embeddings = HashEmbeddings(16)
-    await store.replace_doc(
-        "d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks]
-    )
+    await store.replace_doc("d", "h", chunks, [embeddings.embed_query(c.content) for c in chunks])
     retriever = HybridRetriever(_settings(), embeddings, store)
     await retriever.rebuild()
 
@@ -407,36 +367,24 @@ async def test_neighbor_expansion_adds_adjacent_pages():
     assert "+neighbors" in expanded.mode
 
     # 页块数量上限生效（主命中 + 1 个邻页引用）。
-    limited = HybridRetriever(
-        _settings(rag_neighbor_max_chunks=1), embeddings, store
-    )
+    limited = HybridRetriever(_settings(rag_neighbor_max_chunks=1), embeddings, store)
     await limited.rebuild()
-    capped = await limited.retrieve(
-        "第 2 页内容", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    capped = await limited.retrieve("第 2 页内容", top_k=1, threshold=0.0, expand_neighbors=True)
     assert len(capped.chunks) == 1
     assert len(capped.citations) == 2
 
     # token 预算为 0 时整页跳过。
-    tiny = HybridRetriever(
-        _settings(rag_neighbor_max_tokens=1), embeddings, store
-    )
+    tiny = HybridRetriever(_settings(rag_neighbor_max_tokens=1), embeddings, store)
     await tiny.rebuild()
-    no_budget = await tiny.retrieve(
-        "第 2 页内容", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    no_budget = await tiny.retrieve("第 2 页内容", top_k=1, threshold=0.0, expand_neighbors=True)
     assert len(no_budget.chunks) == 1
     assert len(no_budget.citations) == 1
     assert "neighbors" not in no_budget.mode
 
     # 全局开关关闭时不扩展。
-    disabled = HybridRetriever(
-        _settings(rag_neighbor_expansion_enabled=False), embeddings, store
-    )
+    disabled = HybridRetriever(_settings(rag_neighbor_expansion_enabled=False), embeddings, store)
     await disabled.rebuild()
-    off = await disabled.retrieve(
-        "第 2 页内容", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    off = await disabled.retrieve("第 2 页内容", top_k=1, threshold=0.0, expand_neighbors=True)
     assert len(off.chunks) == 1
     assert len(off.citations) == 1
 
@@ -452,8 +400,6 @@ async def test_neighbor_expansion_adds_adjacent_pages():
     )
     no_page = HybridRetriever(_settings(), embeddings, no_page_store)
     await no_page.rebuild()
-    result = await no_page.retrieve(
-        "无页码内容", top_k=1, threshold=0.0, expand_neighbors=True
-    )
+    result = await no_page.retrieve("无页码内容", top_k=1, threshold=0.0, expand_neighbors=True)
     assert len(result.chunks) == 1
     assert "neighbors" not in result.mode

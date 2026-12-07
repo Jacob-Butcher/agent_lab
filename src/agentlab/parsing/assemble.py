@@ -5,7 +5,7 @@ import logging
 from dataclasses import dataclass
 from time import monotonic
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParsedDocument, ParseError, clean_text
 from agentlab.parsing.images import ImageOcr, image_digest, prepare_image
 
@@ -32,9 +32,7 @@ class Assembled:
     assets: list[Asset]
 
 
-async def assemble(
-    document: ParsedDocument, ocr: ImageOcr | None, settings: Settings
-) -> Assembled:
+async def assemble(document: ParsedDocument, ocr: ImageOcr | None, settings: Settings) -> Assembled:
     """把解析块装配为 Markdown；图片去重并限流，OCR 受总预算约束。"""
     parts: list[str] = []
     assets: list[Asset] = []
@@ -92,9 +90,7 @@ async def assemble(
                     logger.warning("OCR budget exhausted, skipping remaining OCR")
                     continue
                 try:
-                    text = clean_text(
-                        await asyncio.wait_for(ocr.extract(data), timeout=remaining)
-                    )
+                    text = clean_text(await asyncio.wait_for(ocr.extract(data), timeout=remaining))
                 except Exception:
                     logger.warning("image OCR failed", exc_info=True)
                     text = ""
@@ -105,7 +101,5 @@ async def assemble(
     if len(markdown) > settings.max_doc_chars:
         raise ParseError(f"文档内容超过 {settings.max_doc_chars} 字符限制", 413)
     if not markdown:
-        raise ParseError(
-            "未提取到可入库内容（若文档只有图片，请确认 IMAGE_OCR_ENABLED 已开启）"
-        )
+        raise ParseError("未提取到可入库内容（若文档只有图片，请确认 IMAGE_OCR_ENABLED 已开启）")
     return Assembled(markdown=markdown, assets=assets)

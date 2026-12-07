@@ -8,11 +8,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 
-PAGE_HEADING = re.compile(
-    r"^##\s*(?:第\s*(\d+)\s*页|幻灯片\s*(\d+))\s*$", re.MULTILINE
-)
+PAGE_HEADING = re.compile(r"^##\s*(?:第\s*(\d+)\s*页|幻灯片\s*(\d+))\s*$", re.MULTILINE)
 SOURCE_NAME = re.compile(r"^(?P<doc_id>.+)__page-(?P<page>\d+)\.md$")
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 QUESTION_TYPES = {"factual", "semantic", "negative", "distractor"}
@@ -20,6 +18,7 @@ QUESTION_TYPES = {"factual", "semantic", "negative", "distractor"}
 
 class EvalStorageError(ValueError):
     """评测存储错误：参数或文件不合法。"""
+
     pass
 
 
@@ -30,10 +29,7 @@ def _root(settings: Settings) -> Path:
 def ensure_layout(settings: Settings) -> dict[str, Path]:
     """确保评测目录结构存在并返回各子目录路径。"""
     root = _root(settings)
-    dirs = {
-        name: root / name
-        for name in ("source", "pages", "candidates", "sets", "reports")
-    }
+    dirs = {name: root / name for name in ("source", "pages", "candidates", "sets", "reports")}
     for directory in dirs.values():
         directory.mkdir(parents=True, exist_ok=True)
     return dirs
@@ -42,9 +38,7 @@ def ensure_layout(settings: Settings) -> dict[str, Path]:
 def _write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # 先写同目录临时文件再 os.replace 原子替换，避免并发读取到半截 JSON。
-    fd, tmp = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp"
-    )
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
@@ -143,9 +137,7 @@ def candidate_from_pair(pair: dict, index: int) -> dict:
     if qa_type not in type_map:
         raise EvalStorageError(f"未知 qa_type：{qa_type}")
     qtype = type_map[qa_type]
-    relevant = (
-        [] if qtype in {"distractor", "negative"} else [{"doc_id": doc_id, "page": page}]
-    )
+    relevant = [] if qtype in {"distractor", "negative"} else [{"doc_id": doc_id, "page": page}]
     return {
         "id": f"c{index:03d}",
         "question": str(pair.get("question") or "").strip(),

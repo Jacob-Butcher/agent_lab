@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.models import Retrieved
 from agentlab.eval.run import run_evaluation
-from agentlab.models import Retrieved
 from agentlab.rag.retriever import RetrievalResult
 
 
@@ -12,13 +12,10 @@ class FakeKB:
     def __init__(self, rows):
         self._rows = rows
 
-    async def retrieve_full(
-        self, query, top_k=None, threshold=None, *, expand_neighbors=False
-    ):
+    async def retrieve_full(self, query, top_k=None, threshold=None, *, expand_neighbors=False):
         rows = self._rows.get(query, [])
         context = "\n\n".join(
-            f"[{r.doc_id}#{r.chunk_index}] {r.title} / {r.heading}\n{r.content}"
-            for r in rows
+            f"[{r.doc_id}#{r.chunk_index}] {r.title} / {r.heading}\n{r.content}" for r in rows
         )
         return RetrievalResult(chunks=rows, citations=[], context=context)
 
@@ -28,9 +25,7 @@ class FailingKB(FakeKB):
         super().__init__(rows)
         self._fail_query = fail_query
 
-    async def retrieve_full(
-        self, query, top_k=None, threshold=None, *, expand_neighbors=False
-    ):
+    async def retrieve_full(self, query, top_k=None, threshold=None, *, expand_neighbors=False):
         if query == self._fail_query:
             raise RuntimeError("retrieval exploded")
         return await super().retrieve_full(
@@ -58,9 +53,7 @@ class CaptureChat(FakeChat):
 class NeighborKB(FakeKB):
     """模拟开启邻页扩展：context/context_chunks 比主命中多一页。"""
 
-    async def retrieve_full(
-        self, query, top_k=None, threshold=None, *, expand_neighbors=False
-    ):
+    async def retrieve_full(self, query, top_k=None, threshold=None, *, expand_neighbors=False):
         result = await super().retrieve_full(
             query, top_k, threshold, expand_neighbors=expand_neighbors
         )
@@ -152,10 +145,7 @@ async def test_run_evaluation_with_fake_judge():
     ]
 
     async def judge(samples):
-        return [
-            {"faithfulness": 1.0, "answer_relevancy": 0.8}
-            for _ in samples
-        ], "fallback"
+        return [{"faithfulness": 1.0, "answer_relevancy": 0.8} for _ in samples], "fallback"
 
     report = await run_evaluation(
         services,
@@ -247,10 +237,7 @@ async def test_run_evaluation_sanitizes_nan():
     questions = [_factual()]
 
     async def judge(samples):
-        return [
-            {"faithfulness": float("nan"), "answer_relevancy": 0.8}
-            for _ in samples
-        ], "ragas"
+        return [{"faithfulness": float("nan"), "answer_relevancy": 0.8} for _ in samples], "ragas"
 
     report = await run_evaluation(
         services, questions, top_k=5, threshold=0.0, use_judge=True, judge_fn=judge

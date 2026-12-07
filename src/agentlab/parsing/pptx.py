@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pptx import Presentation
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import (
     Block,
     ParsedDocument,
@@ -67,9 +67,7 @@ def parse_pptx(filename: str, data: bytes, settings: Settings) -> ParsedDocument
                         logger.warning("image extraction failed", exc_info=True)
                         image = None
                     if image is not None:
-                        slide_blocks.append(
-                            Block("image", image=image.blob, image_ext=image.ext)
-                        )
+                        slide_blocks.append(Block("image", image=image.blob, image_ext=image.ext))
             if slide_blocks:
                 # 页码行保持纯「幻灯片 N」：评测存储用正则按该行切分页面，
                 # 要求行尾紧跟页码。标题另起一行用 `###` 表示层级，供切块器
@@ -83,8 +81,7 @@ def parse_pptx(filename: str, data: bytes, settings: Settings) -> ParsedDocument
         if not blocks:
             raise ParseError("未提取到内容")
         title = (
-            clean_text(str(presentation.core_properties.title or ""))[:200]
-            or Path(filename).stem
+            clean_text(str(presentation.core_properties.title or ""))[:200] or Path(filename).stem
         )
         return ParsedDocument(title=title, blocks=blocks)
     except ParseError:

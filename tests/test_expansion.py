@@ -37,7 +37,7 @@ async def test_expand_failure_keeps_original_query():
 
 
 async def test_build_expander_disabled_in_mock():
-    from agentlab.config import Settings
+    from agentlab.core.config import Settings
 
     settings = Settings(_env_file=None, model_provider="mock")
     assert build_expander(settings, FakeChat("x")) is None

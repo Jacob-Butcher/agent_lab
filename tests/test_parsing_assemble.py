@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing import assemble as assemble_module
 from agentlab.parsing.assemble import assemble
 from agentlab.parsing.base import Block, ParsedDocument, ParseError
@@ -67,9 +67,7 @@ async def test_assemble_survives_ocr_failure():
 
 async def test_assemble_rejects_empty_and_too_large():
     with pytest.raises(ParseError):
-        await assemble(
-            ParsedDocument("t", [Block("text", text="   ")]), None, _settings()
-        )
+        await assemble(ParsedDocument("t", [Block("text", text="   ")]), None, _settings())
     with pytest.raises(ParseError) as exc:
         await assemble(
             ParsedDocument("t", [Block("text", text="x" * 20)]),

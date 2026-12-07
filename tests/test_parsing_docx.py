@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParseError
 from agentlab.parsing.docx import parse_docx
 from tests.docgen import make_docx, make_empty_docx
@@ -16,10 +16,7 @@ def test_parse_docx_heading_paragraph_table_and_image():
     assert any(text.startswith("# 退款政策") for text in texts)
     assert any("7 天内" in text for text in texts)
     assert "- 列表项" in texts
-    assert any(
-        block.kind == "table" and "| 类型 | 时效 |" in block.text
-        for block in doc.blocks
-    )
+    assert any(block.kind == "table" and "| 类型 | 时效 |" in block.text for block in doc.blocks)
     images = [block for block in doc.blocks if block.kind == "image"]
     assert images and images[0].image
     assert images[0].image_ext == "png"

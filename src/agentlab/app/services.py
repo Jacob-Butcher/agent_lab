@@ -5,14 +5,14 @@ from dataclasses import dataclass
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from agentlab.bootstrap import build_backends
-from agentlab.config import Settings
+from agentlab.app.bootstrap import build_backends
+from agentlab.core.config import Settings
+from agentlab.core.llm import build_chat_model, build_embeddings
+from agentlab.core.memory import SessionMemory
 from agentlab.eval.jobs import EvalJobManager
 from agentlab.graph.build import build_graph
 from agentlab.graph.nodes import make_nodes
 from agentlab.kb import KBManager
-from agentlab.llm import build_chat_model, build_embeddings
-from agentlab.memory import SessionMemory
 from agentlab.rag.expansion import build_expander
 from agentlab.rag.hybrid import HybridRetriever
 from agentlab.rag.ingest import ingest_corpus_dirs

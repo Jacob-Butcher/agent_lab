@@ -40,9 +40,7 @@ async def run_evaluation(
 ) -> dict[str, Any]:
     settings = services.settings
     effective_top_k = max(1, min(20, top_k))
-    effective_threshold = (
-        threshold if threshold is not None else settings.rag_score_threshold
-    )
+    effective_threshold = threshold if threshold is not None else settings.rag_score_threshold
     effective_threshold = max(0.0, min(1.0, effective_threshold))
 
     total = len(questions)
@@ -77,21 +75,20 @@ async def run_evaluation(
                     "ndcg": ndcg_at(hits, 10, ideal_count=ideal_count),
                 }
             context_rows = result.context_chunks or rows
-            with trace_attributes(
-                trace_name="eval-answer", tags=["eval"]
-            ), observation(
-                "eval-answer",
-                model=getattr(services.chat, "model_name", None),
-                input=[{"role": "user", "content": item["question"]}],
-                metadata={"retrieved_chunks": len(rows)},
-            ) as span:
+            with (
+                trace_attributes(trace_name="eval-answer", tags=["eval"]),
+                observation(
+                    "eval-answer",
+                    model=getattr(services.chat, "model_name", None),
+                    input=[{"role": "user", "content": item["question"]}],
+                    metadata={"retrieved_chunks": len(rows)},
+                ) as span,
+            ):
                 answer = await answer_question(
                     services.chat, item["question"], rows, context=result.context
                 )
                 if span is not None:
-                    span.update(
-                        output=[{"role": "assistant", "content": answer}]
-                    )
+                    span.update(output=[{"role": "assistant", "content": answer}])
         except Exception as exc:
             per_question.append(
                 {
@@ -159,52 +156,32 @@ async def run_evaluation(
     }
     answer_judge = "disabled"
     if use_judge:
-        scores, answer_judge = await judge_samples(
-            settings, samples, judge_fn
-        )
+        scores, answer_judge = await judge_samples(settings, samples, judge_fn)
         ok_entries = [entry for entry in per_question if not entry.get("error")]
         for entry, score in zip(ok_entries, scores, strict=False):
             entry["scores"] = {key: finite(value) for key, value in score.items()}
         for key in answer_metrics:
             values = [finite(score.get(key)) for score in scores]
-            answer_metrics[key] = mean(
-                [value for value in values if value is not None]
-            )
+            answer_metrics[key] = mean([value for value in values if value is not None])
 
     def aggregate_bucket(bucket: dict[str, list[float]]) -> dict[str, float | None]:
         return {key: mean(values) for key, values in bucket.items()}
 
     non_negative = {
-        qtype: bucket
-        for qtype, bucket in grouped.items()
-        if qtype not in NEGATIVE_TYPES
+        qtype: bucket for qtype, bucket in grouped.items() if qtype not in NEGATIVE_TYPES
     }
     retrieval = aggregate_bucket(
         {
-            "recall@1": [
-                m for bucket in non_negative.values() for m in bucket.get("recall@1", [])
-            ],
-            "recall@3": [
-                m for bucket in non_negative.values() for m in bucket.get("recall@3", [])
-            ],
-            "recall@5": [
-                m for bucket in non_negative.values() for m in bucket.get("recall@5", [])
-            ],
-            "mrr": [
-                m for bucket in non_negative.values() for m in bucket.get("mrr", [])
-            ],
-            "ndcg": [
-                m for bucket in non_negative.values() for m in bucket.get("ndcg", [])
-            ],
-            "negative_fp_rate": (
-                [round(false_positives / negatives, 4)] if negatives else []
-            ),
+            "recall@1": [m for bucket in non_negative.values() for m in bucket.get("recall@1", [])],
+            "recall@3": [m for bucket in non_negative.values() for m in bucket.get("recall@3", [])],
+            "recall@5": [m for bucket in non_negative.values() for m in bucket.get("recall@5", [])],
+            "mrr": [m for bucket in non_negative.values() for m in bucket.get("mrr", [])],
+            "ndcg": [m for bucket in non_negative.values() for m in bucket.get("ndcg", [])],
+            "negative_fp_rate": ([round(false_positives / negatives, 4)] if negatives else []),
         }
     )
 
-    by_type = {
-        qtype: aggregate_bucket(bucket) for qtype, bucket in grouped.items()
-    }
+    by_type = {qtype: aggregate_bucket(bucket) for qtype, bucket in grouped.items()}
 
     return {
         "created_at": datetime.now(UTC).isoformat(),

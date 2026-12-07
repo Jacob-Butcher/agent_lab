@@ -2,6 +2,7 @@ import math
 
 import pytest
 
+from agentlab.core.models import Retrieved
 from agentlab.eval.run import (
     is_relevant,
     mrr_at,
@@ -9,7 +10,6 @@ from agentlab.eval.run import (
     page_from_heading,
     recall_at,
 )
-from agentlab.models import Retrieved
 
 
 def _row(doc_id="d", page=1, index=0):

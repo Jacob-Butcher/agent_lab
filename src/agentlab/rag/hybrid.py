@@ -8,8 +8,8 @@ import jieba
 from langchain_core.embeddings import Embeddings
 from rank_bm25 import BM25Okapi
 
-from agentlab.config import Settings
-from agentlab.models import Chunk, Retrieved
+from agentlab.core.config import Settings
+from agentlab.core.models import Chunk, Retrieved
 from agentlab.rag.expansion import QueryExpander
 from agentlab.rag.pages import page_from_heading
 from agentlab.rag.rerank import Reranker
@@ -45,9 +45,7 @@ _NOISE_TITLES = frozenset(
         "acknowledgments",
     }
 )
-_NOISE_APPENDIX_RE = re.compile(
-    r"^附录(?:\s*[A-Za-z0-9一二三四五六七八九十]+)?(?:[：:].*)?$"
-)
+_NOISE_APPENDIX_RE = re.compile(r"^附录(?:\s*[A-Za-z0-9一二三四五六七八九十]+)?(?:[：:].*)?$")
 # 停用词不参与 BM25：否则「你是」这类短查询会命中所有含「你/是」的片段。
 STOPWORDS = frozenset(
     """
@@ -63,11 +61,7 @@ def tokenize(text: str) -> list[str]:
     lowered = text.lower()
     tokens = [t.strip() for t in jieba.lcut_for_search(lowered) if t.strip()]
     tokens += _IDENTIFIER.findall(lowered)
-    return [
-        t
-        for t in tokens
-        if any(ch.isalnum() for ch in t) and t not in STOPWORDS
-    ]
+    return [t for t in tokens if any(ch.isalnum() for ch in t) and t not in STOPWORDS]
 
 
 def _is_noise_title(text: str) -> bool:
@@ -104,9 +98,9 @@ class HybridRetriever:
         self.store = store
         self.expander = expander
         self.reranker = reranker
-        self._index: tuple[
-            list[Chunk], list[set[str]], BM25Okapi, dict[tuple[str, int], list[Chunk]]
-        ] | None = None
+        self._index: (
+            tuple[list[Chunk], list[set[str]], BM25Okapi, dict[tuple[str, int], list[Chunk]]] | None
+        ) = None
         self._lock = asyncio.Lock()
 
     async def rebuild(self) -> None:
@@ -117,12 +111,11 @@ class HybridRetriever:
                 if not chunks:
                     self._index = None
                     return
+
                 def _build() -> tuple[
                     list[list[str]], list[set[str]], dict[tuple[str, int], list[Chunk]]
                 ]:
-                    corpus = [
-                        tokenize(f"{c.title} {c.heading} {c.content}") for c in chunks
-                    ]
+                    corpus = [tokenize(f"{c.title} {c.heading} {c.content}") for c in chunks]
                     # 按 (doc_id, 页码) 归集带页码的块，供聊天时查找相邻页内容。
                     pages: dict[tuple[str, int], list[Chunk]] = {}
                     for chunk in chunks:
@@ -134,9 +127,7 @@ class HybridRetriever:
                 corpus, token_sets, pages = await asyncio.to_thread(_build)
                 bm25 = await asyncio.to_thread(BM25Okapi, corpus)
             except Exception:
-                logger.warning(
-                    "BM25 index rebuild failed, keeping old index", exc_info=True
-                )
+                logger.warning("BM25 index rebuild failed, keeping old index", exc_info=True)
                 return
             # 构建完成后一次性替换索引引用：读取方要么看到旧索引，要么看到新索引。
             self._index = (chunks, token_sets, bm25, pages)
@@ -169,9 +160,7 @@ class HybridRetriever:
         ranked = sorted(
             (
                 (float(score), len(query_terms & token_set), chunk)
-                for score, token_set, chunk in zip(
-                    scores, token_sets, chunks, strict=True
-                )
+                for score, token_set, chunk in zip(scores, token_sets, chunks, strict=True)
                 if query_terms & token_set
             ),
             key=lambda item: (item[0], item[1]),
@@ -220,9 +209,7 @@ class HybridRetriever:
                 merged = text
         return merged
 
-    def _neighbor_blocks(
-        self, rows: list[Retrieved], query: str
-    ) -> list[Retrieved]:
+    def _neighbor_blocks(self, rows: list[Retrieved], query: str) -> list[Retrieved]:
         """为带页码的命中补充前/后各一页，按页合并并做相关性/预算过滤。
 
         邻页只用于组装聊天 context：不进入 ``chunks``/检索指标，不重复主命中
@@ -278,10 +265,7 @@ class HybridRetriever:
             if self.settings.rag_neighbor_min_overlap > 0:
                 if overlap == 0:
                     continue
-                if (
-                    overlap / len(query_terms)
-                    < self.settings.rag_neighbor_min_overlap
-                ):
+                if overlap / len(query_terms) < self.settings.rag_neighbor_min_overlap:
                     continue
             tokens = count_tokens(merged)
             # 超预算的页整页跳过，避免截出半页；后续更小的页仍可补充。
@@ -367,23 +351,15 @@ class HybridRetriever:
 
         for item in expanded:
             vector = await self.embeddings.aembed_query(item)
-            dense_rows = await self.store.search(
-                vector, k=candidates, threshold=threshold
-            )
+            dense_rows = await self.store.search(vector, k=candidates, threshold=threshold)
             for rank, row in enumerate(dense_rows, 1):
-                entry = fused.setdefault(
-                    (row.doc_id, row.chunk_index), {"row": row, "score": 0.0}
-                )
+                entry = fused.setdefault((row.doc_id, row.chunk_index), {"row": row, "score": 0.0})
                 entry["score"] += (1.0 - weight) / (RRF_K + rank)
             if hybrid:
                 try:
-                    bm25_rows = await asyncio.to_thread(
-                        self._bm25_rows, item, candidates
-                    )
+                    bm25_rows = await asyncio.to_thread(self._bm25_rows, item, candidates)
                 except Exception:
-                    logger.warning(
-                        "BM25 search failed, using vector only", exc_info=True
-                    )
+                    logger.warning("BM25 search failed, using vector only", exc_info=True)
                     bm25_rows = []
                 if bm25_rows:
                     used_bm25 = True

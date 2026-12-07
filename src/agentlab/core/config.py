@@ -12,9 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """应用配置；字段按下方注释分组，默认值面向本地演示。"""
 
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # 模型：chat 与 embedding 可分别配置不同的 base URL 与 Key
     model_provider: Literal["dashscope", "mock"] = "dashscope"
@@ -77,9 +75,6 @@ class Settings(BaseSettings):
     max_zip_entries: int = 5000
     demo_dir: str = "demo"
 
-    # MCP 只读服务：单次工具调用超时（秒）
-    mcp_tool_timeout_seconds: float = 180.0
-
     # 评测：数据目录与题量上限
     eval_dir: str = "data/eval"
     eval_max_questions: int = 500
@@ -134,8 +129,6 @@ class Settings(BaseSettings):
             raise ValueError("MAX_ZIP_UNCOMPRESSED / MAX_ZIP_ENTRIES must be positive")
         if self.eval_max_questions <= 0:
             raise ValueError("EVAL_MAX_QUESTIONS must be positive")
-        if self.mcp_tool_timeout_seconds <= 0:
-            raise ValueError("MCP_TOOL_TIMEOUT_SECONDS must be positive")
         if not 5 <= self.eval_max_generate_pairs <= 200:
             raise ValueError("EVAL_MAX_GENERATE_PAIRS must be between 5 and 200")
         if not 0.0 <= self.rag_bm25_weight <= 1.0:
@@ -157,9 +150,7 @@ class Settings(BaseSettings):
         if self.rag_chunk_size_tokens < 64:
             raise ValueError("RAG_CHUNK_SIZE_TOKENS must be at least 64")
         if not 0 <= self.rag_chunk_overlap_tokens < self.rag_chunk_size_tokens:
-            raise ValueError(
-                "RAG_CHUNK_OVERLAP_TOKENS must be between 0 and RAG_CHUNK_SIZE_TOKENS"
-            )
+            raise ValueError("RAG_CHUNK_OVERLAP_TOKENS must be between 0 and RAG_CHUNK_SIZE_TOKENS")
 
 
 @lru_cache

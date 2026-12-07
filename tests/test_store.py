@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.models import Chunk
+from agentlab.core.models import Chunk
 from agentlab.rag.store import InMemoryChunkStore, parse_vector_dim
 
 
@@ -21,9 +21,7 @@ async def test_replace_and_search():
 
 async def test_replace_removes_old_chunks():
     store = InMemoryChunkStore()
-    await store.replace_doc(
-        "d1", "hash1", [_chunk(index=0), _chunk(index=1)], [[1.0], [1.0]]
-    )
+    await store.replace_doc("d1", "hash1", [_chunk(index=0), _chunk(index=1)], [[1.0], [1.0]])
     await store.replace_doc("d1", "hash2", [_chunk(index=0, content="新内容")], [[1.0]])
     rows = await store.search([1.0], k=10, threshold=0.0)
     assert len(rows) == 1
@@ -62,9 +60,7 @@ async def test_list_docs():
     await store.replace_doc(
         "d2", "h2", [Chunk("d2", 0, "发票规则", "关键规则", "发票内容")], [[1.0]]
     )
-    await store.replace_doc(
-        "d1", "h1", [_chunk("d1", 0), _chunk("d1", 1)], [[1.0], [1.0]]
-    )
+    await store.replace_doc("d1", "h1", [_chunk("d1", 0), _chunk("d1", 1)], [[1.0], [1.0]])
 
     docs = await store.list_docs()
     assert [(d.doc_id, d.title, d.chunks) for d in docs] == [
@@ -75,12 +71,8 @@ async def test_list_docs():
 
 async def test_all_chunks_returns_every_chunk():
     store = InMemoryChunkStore()
-    await store.replace_doc(
-        "d2", "h2", [_chunk("d2", 0, "发票内容")], [[1.0]]
-    )
-    await store.replace_doc(
-        "d1", "h1", [_chunk("d1", 0), _chunk("d1", 1)], [[1.0], [1.0]]
-    )
+    await store.replace_doc("d2", "h2", [_chunk("d2", 0, "发票内容")], [[1.0]])
+    await store.replace_doc("d1", "h1", [_chunk("d1", 0), _chunk("d1", 1)], [[1.0], [1.0]])
 
     chunks = await store.all_chunks()
     assert [(c.doc_id, c.chunk_index) for c in chunks] == [

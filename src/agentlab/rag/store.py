@@ -3,7 +3,7 @@
 import math
 from typing import Protocol
 
-from agentlab.models import Chunk, DocInfo, Retrieved
+from agentlab.core.models import Chunk, DocInfo, Retrieved
 from agentlab.rag.corpus import sha256_text
 
 
@@ -73,10 +73,7 @@ class InMemoryChunkStore:
         ]
 
     async def all_chunks(self) -> list[Chunk]:
-        return [
-            chunk
-            for (_doc_id, _index), (chunk, _vector) in sorted(self._rows.items())
-        ]
+        return [chunk for (_doc_id, _index), (chunk, _vector) in sorted(self._rows.items())]
 
     async def replace_doc(
         self, doc_id: str, doc_hash: str, chunks: list[Chunk], embeddings: list[list[float]]
@@ -177,9 +174,7 @@ class PGChunkStore:
             raise ValueError("kb_chunks.embedding column not found")
         actual = parse_vector_dim(row[0])
         if actual != dim:
-            raise ValueError(
-                f"kb_chunks.embedding is vector({actual}), expected vector({dim})"
-            )
+            raise ValueError(f"kb_chunks.embedding is vector({actual}), expected vector({dim})")
 
     async def get_doc_hashes(self) -> dict[str, str]:
         async with self.pool.connection() as conn:

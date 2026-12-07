@@ -144,12 +144,8 @@ git commit -m "feat: add hybrid retrieval settings and dependencies"
 ```python
 async def test_all_chunks_returns_every_chunk():
     store = InMemoryChunkStore()
-    await store.replace_doc(
-        "d2", "h2", [_chunk("d2", 0, "发票内容")], [[1.0]]
-    )
-    await store.replace_doc(
-        "d1", "h1", [_chunk("d1", 0), _chunk("d1", 1)], [[1.0], [1.0]]
-    )
+    await store.replace_doc("d2", "h2", [_chunk("d2", 0, "发票内容")], [[1.0]])
+    await store.replace_doc("d1", "h1", [_chunk("d1", 0), _chunk("d1", 1)], [[1.0], [1.0]])
 
     chunks = await store.all_chunks()
     assert [(c.doc_id, c.chunk_index) for c in chunks] == [
@@ -173,11 +169,8 @@ Run: `uv run pytest tests/test_store.py -q` → 失败。
 `InMemoryChunkStore`：
 
 ```python
-    async def all_chunks(self) -> list[Chunk]:
-        return [
-            chunk
-            for (_, _), (chunk, _vector) in sorted(self._rows.items())
-        ]
+async def all_chunks(self) -> list[Chunk]:
+    return [chunk for (_, _), (chunk, _vector) in sorted(self._rows.items())]
 ```
 
 （`sorted` 保证按 `(doc_id, chunk_index)` 稳定输出。）
@@ -326,12 +319,7 @@ class LlmQueryExpander:
 
             reply = await asyncio.wait_for(
                 self.chat.ainvoke(
-                    [
-                        HumanMessage(
-                            content=PROMPT.format(count=self.count)
-                            + f"\n问题：{query}"
-                        )
-                    ]
+                    [HumanMessage(content=PROMPT.format(count=self.count) + f"\n问题：{query}")]
                 ),
                 timeout=EXPANSION_TIMEOUT_SECONDS,
             )
@@ -440,9 +428,7 @@ async def test_rerank_failure_keeps_order():
     def handler(request):
         raise httpx.ConnectError("boom", request=request)
 
-    settings = Settings(
-        _env_file=None, model_provider="dashscope", dashscope_api_key="key"
-    )
+    settings = Settings(_env_file=None, model_provider="dashscope", dashscope_api_key="key")
     reranker = DashScopeReranker(settings, client=_client(handler))
     rows = await reranker.rerank("问题", [_row(0), _row(1)], top_k=1)
     assert [r.chunk_index for r in rows] == [0]
@@ -471,9 +457,7 @@ logger = logging.getLogger(__name__)
 
 
 class Reranker(Protocol):
-    async def rerank(
-        self, query: str, chunks: list[Retrieved], top_k: int
-    ) -> list[Retrieved]: ...
+    async def rerank(self, query: str, chunks: list[Retrieved], top_k: int) -> list[Retrieved]: ...
 
 
 class DashScopeReranker:
@@ -484,9 +468,7 @@ class DashScopeReranker:
     def _document(self, row: Retrieved) -> str:
         return f"{row.title} / {row.heading}\n{row.content}"
 
-    async def rerank(
-        self, query: str, chunks: list[Retrieved], top_k: int
-    ) -> list[Retrieved]:
+    async def rerank(self, query: str, chunks: list[Retrieved], top_k: int) -> list[Retrieved]:
         if not chunks:
             return []
         payload = {
@@ -518,14 +500,10 @@ class DashScopeReranker:
             response.raise_for_status()
             results = response.json()["output"]["results"]
             ordered: list[Retrieved] = []
-            for item in sorted(
-                results, key=lambda r: float(r["relevance_score"]), reverse=True
-            ):
+            for item in sorted(results, key=lambda r: float(r["relevance_score"]), reverse=True):
                 index = int(item["index"])
                 if 0 <= index < len(chunks):
-                    ordered.append(
-                        replace(chunks[index], score=float(item["relevance_score"]))
-                    )
+                    ordered.append(replace(chunks[index], score=float(item["relevance_score"])))
             if not ordered:
                 return chunks[:top_k]
             return ordered[:top_k]
@@ -535,11 +513,7 @@ class DashScopeReranker:
 
 
 def build_reranker(settings: Settings) -> Reranker | None:
-    if (
-        settings.is_mock
-        or not settings.rerank_enabled
-        or not settings.dashscope_api_key
-    ):
+    if settings.is_mock or not settings.rerank_enabled or not settings.dashscope_api_key:
         return None
     return DashScopeReranker(settings)
 ```
@@ -688,14 +662,10 @@ async def test_weights_change_fusion_order():
 async def test_rebuild_sees_new_chunks():
     store = await _store({"a": "旧内容"})
     embeddings = HashEmbeddings(16)
-    retriever = HybridRetriever(
-        _settings(), embeddings, store, expander=None, reranker=None
-    )
+    retriever = HybridRetriever(_settings(), embeddings, store, expander=None, reranker=None)
     await retriever.rebuild()
     chunk = Chunk("new", 0, "新", "章节", "ThreadLocal 专用文档")
-    await store.replace_doc(
-        "new", "h", [chunk], [embeddings.embed_query(chunk.content)]
-    )
+    await store.replace_doc("new", "h", [chunk], [embeddings.embed_query(chunk.content)])
     await retriever.rebuild()
     result = await retriever.retrieve("ThreadLocal", top_k=5, threshold=0.0)
     assert any(row.doc_id == "new" for row in result.chunks)
@@ -774,9 +744,7 @@ class HybridRetriever:
                     self._index = None
                     return
                 corpus = await asyncio.to_thread(
-                    lambda: [
-                        tokenize(f"{c.title} {c.heading} {c.content}") for c in chunks
-                    ]
+                    lambda: [tokenize(f"{c.title} {c.heading} {c.content}") for c in chunks]
                 )
                 bm25 = await asyncio.to_thread(BM25Okapi, corpus)
             except Exception:
@@ -827,9 +795,7 @@ class HybridRetriever:
             for score, chunk in ranked[:limit]
         ]
 
-    async def retrieve(
-        self, query: str, top_k: int, threshold: float
-    ) -> RetrievalResult:
+    async def retrieve(self, query: str, top_k: int, threshold: float) -> RetrievalResult:
         expanded = await self._expand(query)
         hybrid = self.settings.hybrid_search_enabled
         if not hybrid and len(expanded) == 1:
@@ -844,9 +810,7 @@ class HybridRetriever:
 
         for item in expanded:
             vector = await self.embeddings.aembed_query(item)
-            dense_rows = await self.store.search(
-                vector, k=candidates, threshold=threshold
-            )
+            dense_rows = await self.store.search(vector, k=candidates, threshold=threshold)
             for rank, row in enumerate(dense_rows, 1):
                 entry = fused.setdefault(
                     (row.doc_id, row.chunk_index),
@@ -855,9 +819,7 @@ class HybridRetriever:
                 entry["score"] += (1.0 - weight) / (RRF_K + rank)
             if hybrid:
                 try:
-                    bm25_rows = await asyncio.to_thread(
-                        self._bm25_rows, item, candidates
-                    )
+                    bm25_rows = await asyncio.to_thread(self._bm25_rows, item, candidates)
                 except Exception:
                     logger.warning("BM25 search failed, using vector only", exc_info=True)
                     bm25_rows = []
@@ -976,9 +938,7 @@ async def test_make_nodes_uses_injected_retriever(tmp_path):
     retriever = HybridRetriever(settings, embeddings, store)
     await retriever.rebuild()
     memory = InMemorySessionMemory(max_messages=4)
-    nodes = make_nodes(
-        MockChatModel(), embeddings, store, memory, settings, retriever=retriever
-    )
+    nodes = make_nodes(MockChatModel(), embeddings, store, memory, settings, retriever=retriever)
     state = await nodes.retrieve({"query": "ThreadLocal"})
     assert state["citations"][0]["doc_id"] == "d"
 ```
@@ -998,18 +958,16 @@ from agentlab.rag.rerank import build_reranker
 `build_services` 在 ingest 之后：
 
 ```python
-    retriever = HybridRetriever(
-        settings,
-        embeddings,
-        store,
-        expander=build_expander(settings, chat),
-        reranker=build_reranker(settings),
-    )
-    await retriever.rebuild()
-    kb = KBManager(
-        settings=settings, store=store, embeddings=embeddings, retriever=retriever
-    )
-    nodes = make_nodes(chat, embeddings, store, memory, settings, retriever=retriever)
+retriever = HybridRetriever(
+    settings,
+    embeddings,
+    store,
+    expander=build_expander(settings, chat),
+    reranker=build_reranker(settings),
+)
+await retriever.rebuild()
+kb = KBManager(settings=settings, store=store, embeddings=embeddings, retriever=retriever)
+nodes = make_nodes(chat, embeddings, store, memory, settings, retriever=retriever)
 ```
 
 （`kb` 必须在 ingest 前用于取目录；保持现有顺序：先建 kb、ingest、再建 retriever/重建、`make_nodes`。`kb.retriever` 需要在构造时传入，因此改为先构造 retriever（此时索引为空），ingest 后 `await retriever.rebuild()`，再传回 `kb` —— 更简单的做法：KBManager 增加 `attach_retriever(retriever)` 可选方法。实现时二选一，保证 `kb.retriever` 在 ingest 后已设置。）

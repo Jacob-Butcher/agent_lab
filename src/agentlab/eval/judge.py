@@ -8,7 +8,7 @@ import logging
 import warnings
 from typing import Any
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.eval.answers import message_text
 from agentlab.eval.metrics import finite
 from agentlab.observability import observation, trace_attributes
@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 async def fallback_judge(settings: Settings, samples: list[dict]) -> list[dict]:
     from langchain_core.messages import HumanMessage
 
+    from agentlab.core.llm import build_chat_model
     from agentlab.eval.generate import _parse_json_object
-    from agentlab.llm import build_chat_model
 
     def _clamp(value: Any) -> float:
         number = finite(value)
@@ -33,17 +33,18 @@ async def fallback_judge(settings: Settings, samples: list[dict]) -> list[dict]:
     for sample in samples:
         prompt = (
             "请按 JSON 返回 0 到 1 的评分："
-            "{\"correctness\":0-1,\"faithfulness\":0-1,\"reason\":\"...\"}。\n"
+            '{"correctness":0-1,"faithfulness":0-1,"reason":"..."}。\n'
             f"问题：{sample['question']}\n参考答案：{sample['reference']}\n"
             f"模型回答：{sample['answer']}\n参考资料：{sample['contexts']}"
         )
-        with trace_attributes(
-            trace_name="eval-judge", tags=["eval"]
-        ), observation(
-            "eval-judge",
-            model=getattr(chat, "model_name", None),
-            input=prompt,
-        ) as span:
+        with (
+            trace_attributes(trace_name="eval-judge", tags=["eval"]),
+            observation(
+                "eval-judge",
+                model=getattr(chat, "model_name", None),
+                input=prompt,
+            ) as span,
+        ):
             result = await chat.ainvoke([HumanMessage(content=prompt)])
             raw = message_text(result.content)
             if span is not None:
@@ -76,7 +77,7 @@ async def ragas_scores(settings: Settings, samples: list[dict]) -> list[dict]:
             ResponseRelevancy,
         )
 
-        from agentlab.llm import build_chat_model, build_embeddings
+        from agentlab.core.llm import build_chat_model, build_embeddings
 
         dataset = EvaluationDataset(
             samples=[
@@ -97,16 +98,17 @@ async def ragas_scores(settings: Settings, samples: list[dict]) -> list[dict]:
         ]
         llm = LangchainLLMWrapper(build_chat_model(settings))
         embeddings = LangchainEmbeddingsWrapper(build_embeddings(settings))
-    with trace_attributes(
-        trace_name="eval-judge", tags=["eval"]
-    ), observation(
-        "eval-judge-ragas",
-        as_type="span",
-        input={
-            "samples": len(samples),
-            "metrics": [type(metric).__name__ for metric in metrics],
-        },
-    ) as span:
+    with (
+        trace_attributes(trace_name="eval-judge", tags=["eval"]),
+        observation(
+            "eval-judge-ragas",
+            as_type="span",
+            input={
+                "samples": len(samples),
+                "metrics": [type(metric).__name__ for metric in metrics],
+            },
+        ) as span,
+    ):
         result = await aevaluate(
             dataset=dataset,
             metrics=metrics,

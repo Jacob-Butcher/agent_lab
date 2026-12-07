@@ -2,7 +2,7 @@ import io
 
 from PIL import Image
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.images import build_ocr, image_digest, prepare_image
 from tests.docgen import png_bytes
 
@@ -70,12 +70,7 @@ def test_build_ocr_disabled_or_without_key():
 
 
 def test_build_ocr_positive_and_mock_disabled():
-    assert (
-        build_ocr(
-            _settings(image_ocr_enabled=True, dashscope_api_key="key")
-        )
-        is not None
-    )
+    assert build_ocr(_settings(image_ocr_enabled=True, dashscope_api_key="key")) is not None
     assert (
         build_ocr(
             _settings(

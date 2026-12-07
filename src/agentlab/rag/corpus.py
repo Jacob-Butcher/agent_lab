@@ -5,7 +5,7 @@ from pathlib import Path
 
 import frontmatter
 
-from agentlab.models import CorpusDoc
+from agentlab.core.models import CorpusDoc
 from agentlab.rag.splitter import (
     DEFAULT_CHUNK_OVERLAP,
     DEFAULT_CHUNK_SIZE,
@@ -87,8 +87,6 @@ def load_corpus_dirs(
             continue
         if not directory.is_dir():
             raise ValueError(f"corpus path is not a directory: {directory}")
-        for doc in load_corpus(
-            directory, chunk_size=chunk_size, chunk_overlap=chunk_overlap
-        ):
+        for doc in load_corpus(directory, chunk_size=chunk_size, chunk_overlap=chunk_overlap):
             merged[doc.doc_id] = doc
     return list(merged.values())

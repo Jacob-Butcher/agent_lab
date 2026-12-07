@@ -5,7 +5,7 @@ from typing import Protocol
 
 from langchain_core.embeddings import Embeddings
 
-from agentlab.models import Retrieved
+from agentlab.core.models import Retrieved
 from agentlab.rag.store import ChunkStore
 
 

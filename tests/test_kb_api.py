@@ -1,8 +1,8 @@
 import httpx
 
-from agentlab.config import Settings
-from agentlab.main import create_app
-from agentlab.services import build_services
+from agentlab.app.main import create_app
+from agentlab.app.services import build_services
+from agentlab.core.config import Settings
 
 HEADERS = {"X-Admin-Token": "test-token"}
 
@@ -40,9 +40,7 @@ async def _make_app(tmp_path, admin_token="test-token"):
 
 
 def _client(app):
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
 async def test_requires_configured_token(tmp_path):
@@ -59,9 +57,7 @@ async def test_rejects_wrong_token(tmp_path):
     app, services = await _make_app(tmp_path)
     try:
         async with _client(app) as client:
-            response = await client.get(
-                "/api/kb/docs", headers={"X-Admin-Token": "nope"}
-            )
+            response = await client.get("/api/kb/docs", headers={"X-Admin-Token": "nope"})
         assert response.status_code == 401
     finally:
         await services.close()
@@ -150,17 +146,13 @@ async def test_delete_override_then_builtin_forbidden(tmp_path):
         async with _client(app) as client:
             read = await client.get("/api/kb/docs/coupons", headers=HEADERS)
             body = read.json()["body"] + "\n## 补充\n\n新增规则。\n"
-            await client.put(
-                "/api/kb/docs/coupons", headers=HEADERS, json={"body": body}
-            )
+            await client.put("/api/kb/docs/coupons", headers=HEADERS, json={"body": body})
 
             deleted = await client.delete("/api/kb/docs/coupons", headers=HEADERS)
             assert deleted.status_code == 200
             assert deleted.json()["result"] == "reverted_to_builtin"
 
-            forbidden = await client.delete(
-                "/api/kb/docs/coupons", headers=HEADERS
-            )
+            forbidden = await client.delete("/api/kb/docs/coupons", headers=HEADERS)
             assert forbidden.status_code == 403
     finally:
         await services.close()
@@ -235,13 +227,9 @@ async def test_whitespace_body_and_query_rejected(tmp_path):
     app, services = await _make_app(tmp_path)
     try:
         async with _client(app) as client:
-            put = await client.put(
-                "/api/kb/docs/coupons", headers=HEADERS, json={"body": "   "}
-            )
+            put = await client.put("/api/kb/docs/coupons", headers=HEADERS, json={"body": "   "})
             assert put.status_code == 400
-            search = await client.post(
-                "/api/kb/search", headers=HEADERS, json={"query": "   "}
-            )
+            search = await client.post("/api/kb/search", headers=HEADERS, json={"query": "   "})
             assert search.status_code == 400
     finally:
         await services.close()
@@ -253,9 +241,7 @@ async def test_put_rejects_oversized_body(tmp_path):
         async with _client(app) as client:
             read = await client.get("/api/kb/docs/coupons", headers=HEADERS)
             big = read.json()["body"] + "x" * (5 * 1024 * 1024)
-            response = await client.put(
-                "/api/kb/docs/coupons", headers=HEADERS, json={"body": big}
-            )
+            response = await client.put("/api/kb/docs/coupons", headers=HEADERS, json={"body": big})
         assert response.status_code == 413
     finally:
         await services.close()

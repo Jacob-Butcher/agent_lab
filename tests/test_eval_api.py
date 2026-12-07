@@ -2,9 +2,9 @@ import asyncio
 
 import httpx
 
-from agentlab.config import Settings
-from agentlab.main import create_app
-from agentlab.services import build_services
+from agentlab.app.main import create_app
+from agentlab.app.services import build_services
+from agentlab.core.config import Settings
 
 HEADERS = {"X-Admin-Token": "test-token"}
 
@@ -24,9 +24,7 @@ async def _make_app(tmp_path, admin_token="test-token"):
 
 
 def _client(app):
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
 async def _wait_job(client, job_id, timeout=5.0):
@@ -113,9 +111,7 @@ async def test_eval_generate_requires_dependencies(tmp_path, monkeypatch):
     app, services = await _make_app(tmp_path)
     try:
         async with _client(app) as client:
-            monkeypatch.setattr(
-                "agentlab.api.eval.evalseed_available", lambda: False
-            )
+            monkeypatch.setattr("agentlab.api.eval.evalseed_available", lambda: False)
             response = await client.post(
                 "/api/eval/generate", headers=HEADERS, json={"n_pairs": 10}
             )
@@ -208,9 +204,7 @@ title: 政策
 
             reports = await client.get("/api/eval/reports", headers=HEADERS)
             assert reports.json()["reports"]
-            detail = await client.get(
-                f"/api/eval/reports/{run.json()['id']}", headers=HEADERS
-            )
+            detail = await client.get(f"/api/eval/reports/{run.json()['id']}", headers=HEADERS)
             assert detail.status_code == 200
     finally:
         await services.close()

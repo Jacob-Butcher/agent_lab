@@ -9,7 +9,7 @@ from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 from PIL import Image, ImageOps
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import sha256_bytes
 
 logger = logging.getLogger(__name__)
@@ -31,9 +31,7 @@ class ImageOcr(Protocol):
 
 
 def _flatten(image: Image.Image) -> Image.Image:
-    if image.mode in {"RGBA", "LA"} or (
-        image.mode == "P" and "transparency" in image.info
-    ):
+    if image.mode in {"RGBA", "LA"} or (image.mode == "P" and "transparency" in image.info):
         rgba = image.convert("RGBA")
         background = Image.new("RGB", rgba.size, "white")
         background.paste(rgba, mask=rgba.split()[-1])
@@ -72,9 +70,7 @@ def prepare_image(data: bytes) -> tuple[bytes, str] | None:
             # PNG 太大时转 JPEG 再兜底，尽量让图片仍可用于 OCR 与存档。
             if len(encoded) > MAX_OUTPUT_BYTES and out_format == "PNG":
                 buffer = io.BytesIO()
-                converted.save(
-                    buffer, format="JPEG", quality=JPEG_QUALITY, optimize=True
-                )
+                converted.save(buffer, format="JPEG", quality=JPEG_QUALITY, optimize=True)
                 encoded, ext = buffer.getvalue(), "jpg"
             if len(encoded) > MAX_OUTPUT_BYTES:
                 logger.warning("skip image after encoding: %s bytes", len(encoded))
@@ -134,10 +130,6 @@ class DashScopeImageOcr:
 def build_ocr(settings: Settings) -> ImageOcr | None:
     """按配置构建 OCR；关闭、mock 或无 Key 时返回 None。"""
     # OCR 依赖外部多模态模型，属于可选增强：关闭 / mock / 无 Key 时直接跳过。
-    if (
-        not settings.image_ocr_enabled
-        or settings.is_mock
-        or not settings.dashscope_api_key
-    ):
+    if not settings.image_ocr_enabled or settings.is_mock or not settings.dashscope_api_key:
         return None
     return DashScopeImageOcr(settings)

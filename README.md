@@ -15,21 +15,21 @@
 
 | 路径 | 职责 |
 |---|---|
+| `src/agentlab/app/` | 入口与装配：HTTP 应用、`Services`、后端装配 |
+| `src/agentlab/core/` | 公共基础：配置、数据模型、LLM、会话记忆、日志 |
+| `src/agentlab/observability/` | OpenTelemetry / Langfuse 可观测性 |
 | `src/agentlab/api/` | FastAPI 路由：chat SSE、KB 管理、评测、总览统计 |
 | `src/agentlab/graph/` | LangGraph 节点与状态：normalize → retrieve → respond |
 | `src/agentlab/rag/` | 检索链路：embedding、pgvector/BM25、RRF、扩展、重排、入库切块 |
 | `src/agentlab/parsing/` | 多格式解析（pdf/docx/pptx/txt）与 OCR、资源抽取 |
 | `src/agentlab/kb/` | 知识库门面：文件层 / 文档写服务 / 门面 |
 | `src/agentlab/eval/` | 评测集存储、生成、任务、指标、评审与编排 |
-| `src/agentlab/bootstrap.py` / `services.py` | 运行时装配与依赖注入 |
-| `src/agentlab/mcp_server.py` | 独立 MCP 服务：知识库检索/问答/文档查询（只读） |
-| `src/agentlab/config.py` | 配置项与校验 |
 
 ## 本地开发（无 Docker、无外部服务）
 
 ```bash
 uv sync
-MODEL_PROVIDER=mock MEMORY_BACKEND=memory uv run uvicorn agentlab.main:app --reload --port 8080
+MODEL_PROVIDER=mock MEMORY_BACKEND=memory uv run uvicorn agentlab.app.main:app --reload --port 8080
 ```
 
 打开 http://localhost:8080 。mock 模式只验证链路，回答是模拟文本，检索质量不代表真实效果。
@@ -112,64 +112,6 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 > 安全提示：未配置 HTTPS 时 Token 可能被网络嗅探；建议用 Caddy/Nginx 反代并启用 TLS。
 > 同时建议在反代层限制请求体大小（如 `client_max_body_size 60m`），因为上传接口在鉴权前会先解析 multipart 请求体。
 
-## MCP 服务（知识库只读）
-
-以独立 HTTP 进程运行，把知识库能力暴露给 Claude Code、Cursor 等 MCP 客户端；复用 `ADMIN_TOKEN` 鉴权，全部工具只读。
-
-工具：
-
-- `search_knowledge_base(query, top_k?, threshold?)`：混合检索，返回片段与 doc_id/标题/分数。
-- `ask_knowledge_base(question, top_k?, threshold?)`：基于资料生成回答并返回引用；无会话记忆。
-- `list_documents()` / `get_document(doc_id, max_chars?)`：查看文档列表与正文；超大正文可传 `max_chars` 截断（返回 `truncated`/`total_chars`）。
-
-本地运行（mock，无外部依赖）：
-
-```bash
-MODEL_PROVIDER=mock MEMORY_BACKEND=memory ADMIN_TOKEN=dev-token \
-  uv run uvicorn agentlab.mcp_server:app --port 8082
-```
-
-服务器（compose 已包含 `mcp` 服务，宿主机端口 8082）：
-
-```bash
-docker compose up -d --build
-curl -s localhost:8082/health
-```
-
-客户端地址为 `http://<服务器>:8082/mcp`，支持两种请求头：
-
-- `Authorization: Bearer <ADMIN_TOKEN>`
-- `X-Admin-Token: <ADMIN_TOKEN>`
-
-Claude Code 接入：
-
-```bash
-claude mcp add --transport http agentlab-kb \
-  http://<服务器>:8082/mcp \
-  --header "Authorization: Bearer <ADMIN_TOKEN>"
-```
-
-通用客户端配置（Claude Desktop / Cursor 等）：
-
-```json
-{
-  "mcpServers": {
-    "agentlab-kb": {
-      "type": "http",
-      "url": "http://<服务器>:8082/mcp",
-      "headers": { "Authorization": "Bearer <ADMIN_TOKEN>" }
-    }
-  }
-}
-```
-
-说明：
-
-- 未配置 `ADMIN_TOKEN` 时 `/mcp` 返回 503，`/health` 仍可用于探活。
-- compose 的 `mcp` 服务强制 `INGEST_ON_STARTUP=false`、`MEMORY_BACKEND=memory`：只读进程不参与入库，避免与主应用并发 ingest，也不需要 Redis。
-- 两个进程通过共享 PostgreSQL 看到同一份向量数据；主应用上传文档后，MCP 进程会在下一次检索调用时比对文档哈希并重建内存 BM25。若使用 `MODEL_PROVIDER=mock` 或 `STORE_BACKEND=memory`，每个进程的内存库相互独立，MCP 看不到主应用的上传。
-- 问答是单次大模型调用，耗时可能数十秒；`MCP_TOOL_TIMEOUT_SECONDS`（默认 180 秒）控制工具超时，反代与客户端超时需不小于该值。
-
 ## 检索链路
 
 检索流水线：查询扩展（LLM，可关）→ 向量检索（pgvector）与 BM25（jieba 分词）双路召回 → 加权 RRF 融合 → gte-rerank 重排（可关）。
@@ -226,8 +168,8 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `RAG_TOP_K` / `RAG_SCORE_THRESHOLD` | 检索数量与相似度阈值 |
 | `RAG_CHUNK_SIZE_TOKENS` / `RAG_CHUNK_OVERLAP_TOKENS` | 切块大小与重叠（近似 token），默认 `512` / `80` |
 | `MAX_HISTORY_MESSAGES` | 传给模型的最近消息数 |
-| `ADMIN_TOKEN` | 知识库管理页与 MCP 服务令牌，留空则禁用管理接口 / MCP（503） |
-| `MCP_TOOL_TIMEOUT_SECONDS` | MCP 单次工具调用超时（秒），默认 `180` |
+| `LOG_LEVEL` | 应用日志级别：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`，默认 `INFO` |
+| `ADMIN_TOKEN` | 知识库管理页令牌，留空则禁用管理接口（503） |
 | `UPLOAD_DIR` | 上传文档目录（自带 compose 下须为 `data/uploads`） |
 | `MAX_UPLOAD_BYTES` | 单次上传/编辑的最大字节数，默认 50MB |
 | `MAX_DOC_PAGES` | PDF 页数 / PPT 幻灯片数上限，默认 100 |
@@ -252,7 +194,7 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 
 ## 可观测性（OpenTelemetry）
 
-主应用与 MCP 进程启动时各装配一个全局 `TracerProvider`。FastAPI 与 MCP SDK 的内置埋点会自动产出 HTTP 请求与 `tools/call` span，无需额外 instrumentation 包；`/api/chat` 的 SSE 兜底错误会把异常类型/摘要写入当前 span 并置为 ERROR。默认不配置任何 OTLP 地址时整条链路为 no-op，行为与接入前一致；`mock` 模式同样保持 no-op。
+主应用启动时装配一个全局 `TracerProvider`。FastAPI 的内置埋点会自动产出 HTTP 请求 span，无需额外 instrumentation 包；`/api/chat` 的 SSE 兜底错误会把异常类型/摘要写入当前 span 并置为 ERROR。默认不配置任何 OTLP 地址时整条链路为 no-op，行为与接入前一致；`mock` 模式同样保持 no-op。
 
 本地查看链路（Jaeger）：
 
@@ -260,11 +202,9 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 # 先取消 docker-compose.yml 中 jaeger 段注释
 docker compose up -d jaeger
 # .env 增加：OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
-docker compose up -d app mcp
+docker compose up -d app
 open http://localhost:16686
 ```
-
-`traceparent` 由客户端写入 MCP 请求 `params._meta`，MCP 进程会续接调用方 trace；跨进程链路在支持 OTLP 的后端中可见。
 
 ### Langfuse（LLM trace）
 
@@ -272,7 +212,6 @@ open http://localhost:16686
 
 - `/api/chat` 每轮对话一条 trace，`trace_name=chat-response`，同一 `session_id` 归组；根 observation 为 `chat-response`（输入=用户消息，输出=助手回答），回答生成与查询扩展以 generation 呈现，并带 `chat` 标签。
 - 评测回答与评审分别以 `eval-answer` / `eval-judge` observation 呈现，带输入输出与 `eval` 标签。
-- MCP 的 `ask_knowledge_base` 回答生成以 `mcp-answer` observation 呈现，带 `mcp` 标签。
 - `LANGFUSE_TRACING_ENVIRONMENT` 区分环境，避免测试 trace 混入生产看板；Cloud、本地 lite、自托管只改 `LANGFUSE_BASE_URL`，接入代码不变；凭据缺失或后端不可达时对话不受影响，仅后台导出失败。
 
 本地 lite 验证：

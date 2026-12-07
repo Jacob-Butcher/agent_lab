@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from agentlab.config import Settings
-from agentlab.models import Retrieved
+from agentlab.core.config import Settings
+from agentlab.core.models import Retrieved
 from agentlab.rag.rerank import DashScopeReranker, build_reranker
 
 
@@ -51,9 +51,7 @@ async def test_rerank_failure_keeps_order():
     def handler(request):
         raise httpx.ConnectError("boom", request=request)
 
-    settings = Settings(
-        _env_file=None, model_provider="dashscope", dashscope_api_key="key"
-    )
+    settings = Settings(_env_file=None, model_provider="dashscope", dashscope_api_key="key")
     reranker = DashScopeReranker(settings, client=_client(handler))
     rows = await reranker.rerank("问题", [_row(0), _row(1)], top_k=1)
     assert [r.chunk_index for r in rows] == [0]

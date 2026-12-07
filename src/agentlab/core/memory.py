@@ -7,7 +7,7 @@ from typing import Protocol
 
 from redis.asyncio import Redis
 
-from agentlab.models import Message
+from agentlab.core.models import Message
 
 
 class SessionMemory(Protocol):
@@ -24,9 +24,7 @@ class InMemorySessionMemory:
 
     def __init__(self, max_messages: int = 12) -> None:
         self.max_messages = max_messages
-        self._data: dict[str, deque[Message]] = defaultdict(
-            lambda: deque(maxlen=max_messages * 2)
-        )
+        self._data: dict[str, deque[Message]] = defaultdict(lambda: deque(maxlen=max_messages * 2))
 
     async def load(self, session_id: str, limit: int) -> list[Message]:
         return list(self._data[session_id])[-limit:]
@@ -46,9 +44,7 @@ class InMemorySessionMemory:
 class RedisSessionMemory:
     """基于 Redis List 的会话记忆，按 TTL 过期并裁剪历史长度。"""
 
-    def __init__(
-        self, redis: Redis, max_messages: int = 12, ttl_seconds: int = 86400
-    ) -> None:
+    def __init__(self, redis: Redis, max_messages: int = 12, ttl_seconds: int = 86400) -> None:
         self.redis = redis
         self.max_messages = max_messages
         self.ttl_seconds = ttl_seconds

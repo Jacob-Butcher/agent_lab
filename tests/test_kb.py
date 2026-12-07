@@ -1,9 +1,9 @@
 import frontmatter
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.llm import HashEmbeddings
 from agentlab.kb import KbError, KBManager
-from agentlab.llm import HashEmbeddings
 from agentlab.rag.ingest import ingest_corpus_dirs
 from agentlab.rag.store import InMemoryChunkStore
 
@@ -212,9 +212,7 @@ async def test_delete_override_keeps_other_docs(tmp_path):
 
 async def test_revert_failure_keeps_file_and_returns_502(tmp_path):
     embeddings = ToggleEmbeddings()
-    kb, store, corpus, uploads = _manager(
-        tmp_path, {"builtin.md": DOC}, embeddings=embeddings
-    )
+    kb, store, corpus, uploads = _manager(tmp_path, {"builtin.md": DOC}, embeddings=embeddings)
     await ingest_corpus_dirs([corpus, kb.upload_dir], store, kb.embeddings)
     await kb.upload("faq.md", DOC.replace("3 到 7", "1 到 3").encode("utf-8"), overwrite=True)
 
@@ -260,9 +258,7 @@ async def test_failed_upload_embedding_keeps_stale_file(tmp_path):
     embeddings.fail = True
 
     with pytest.raises(KbError) as exc:
-        await kb.upload(
-            "faq.md", DOC.replace("3 到 7", "1 到 3").encode("utf-8"), overwrite=True
-        )
+        await kb.upload("faq.md", DOC.replace("3 到 7", "1 到 3").encode("utf-8"), overwrite=True)
 
     assert exc.value.status == 502
     assert (uploads / "legacy.md").exists()
@@ -317,9 +313,7 @@ async def test_search_returns_truncated_previews_ordered(tmp_path):
 
 async def test_search_failure_returns_502(tmp_path):
     embeddings = ToggleEmbeddings()
-    kb, store, corpus, _uploads = _manager(
-        tmp_path, {"builtin.md": DOC}, embeddings=embeddings
-    )
+    kb, store, corpus, _uploads = _manager(tmp_path, {"builtin.md": DOC}, embeddings=embeddings)
     await ingest_corpus_dirs([corpus, kb.upload_dir], store, kb.embeddings)
 
     embeddings.fail = True
@@ -369,9 +363,7 @@ async def test_retrieve_full_clamps_parameters(tmp_path, monkeypatch):
 
 async def test_retrieve_full_failure_returns_502(tmp_path):
     embeddings = ToggleEmbeddings()
-    kb, store, corpus, _uploads = _manager(
-        tmp_path, {"builtin.md": DOC}, embeddings=embeddings
-    )
+    kb, store, corpus, _uploads = _manager(tmp_path, {"builtin.md": DOC}, embeddings=embeddings)
     await ingest_corpus_dirs([corpus, kb.upload_dir], store, kb.embeddings)
     embeddings.fail = True
     with pytest.raises(KbError) as exc:
@@ -403,7 +395,7 @@ async def test_upload_refreshes_retriever_index(tmp_path):
 
 
 async def test_search_does_not_expand_neighbor_pages(tmp_path):
-    from agentlab.models import Chunk
+    from agentlab.core.models import Chunk
     from agentlab.rag.hybrid import HybridRetriever
 
     kb, store, _corpus, _uploads = _manager(tmp_path)

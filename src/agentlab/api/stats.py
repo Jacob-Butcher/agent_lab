@@ -6,10 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from agentlab.api.auth import require_admin_services
-from agentlab.config import Settings
+from agentlab.app.services import Services
+from agentlab.core.config import Settings
 from agentlab.eval import storage
 from agentlab.eval.generate import evalseed_available
-from agentlab.services import Services
 
 # 评测集存储的题型是 factual/semantic/distractor/negative，总览沿用生成侧口径展示。
 _STORED_TO_SUMMARY_TYPE = {
@@ -26,9 +26,7 @@ def _kb_block(docs: list[dict]) -> dict:
     for doc in docs:
         source = str(doc.get("source") or "uploads")
         by_source[source] = by_source.get(source, 0) + 1
-    recent = sorted(
-        docs, key=lambda doc: doc.get("updated_at") or "", reverse=True
-    )[:5]
+    recent = sorted(docs, key=lambda doc: doc.get("updated_at") or "", reverse=True)[:5]
     return {
         "documents": len(docs),
         "chunks": sum(int(doc.get("chunks") or 0) for doc in docs),

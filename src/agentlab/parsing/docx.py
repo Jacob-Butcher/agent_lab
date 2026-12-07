@@ -9,7 +9,7 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import (
     Block,
     ParsedDocument,
@@ -81,10 +81,7 @@ def parse_docx(filename: str, data: bytes, settings: Settings) -> ParsedDocument
                     blocks.append(Block("table", text=markdown))
         if not blocks:
             raise ParseError("未提取到内容")
-        title = (
-            clean_text(str(document.core_properties.title or ""))[:200]
-            or Path(filename).stem
-        )
+        title = clean_text(str(document.core_properties.title or ""))[:200] or Path(filename).stem
         return ParsedDocument(title=title, blocks=blocks)
     except ParseError:
         raise

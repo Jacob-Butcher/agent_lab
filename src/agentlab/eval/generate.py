@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.eval import storage
 
 JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
@@ -18,6 +18,7 @@ ALLOWED_TYPES = {"single_hop", "multi_hop", "distractor"}
 
 class EvalUnavailable(RuntimeError):
     """评测依赖缺失或模型调用不可用。"""
+
     pass
 
 
@@ -153,9 +154,7 @@ async def generate_candidates(
     if not types or invalid:
         raise ValueError(f"题型不合法：{sorted(invalid)}")
     if not 5 <= n_pairs <= settings.eval_max_generate_pairs:
-        raise ValueError(
-            f"n_pairs 必须在 5..{settings.eval_max_generate_pairs} 之间"
-        )
+        raise ValueError(f"n_pairs 必须在 5..{settings.eval_max_generate_pairs} 之间")
     temp = None
     try:
         pages_dir, temp = _pages_dir(settings, docs)

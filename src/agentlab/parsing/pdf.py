@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pdfplumber
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import (
     Block,
     ParsedDocument,
@@ -62,9 +62,7 @@ def _parse_pages(pdf: pdfplumber.PDF, filename: str, settings: Settings) -> Pars
         raw_text, tables = _page_content(page)
         text = clean_text(raw_text)
         table_blocks = [
-            markdown
-            for markdown in (table_to_markdown(rows) for rows in tables)
-            if markdown
+            markdown for markdown in (table_to_markdown(rows) for rows in tables) if markdown
         ]
         if not text and not table_blocks:
             continue

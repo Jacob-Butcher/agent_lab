@@ -11,11 +11,11 @@ from pathlib import Path
 
 from langchain_core.embeddings import Embeddings
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.models import DocInfo
 from agentlab.kb.documents import DocumentService
 from agentlab.kb.errors import KbError
 from agentlab.kb.files import KbFiles
-from agentlab.models import DocInfo
 from agentlab.parsing.images import ImageOcr, build_ocr
 from agentlab.rag.retriever import IndexableRetriever, RetrievalResult, retrieve
 from agentlab.rag.store import ChunkStore
@@ -80,9 +80,7 @@ class KBManager:
                     "title": info.title,
                     "chunks": info.chunks,
                     "source": entry[1] if entry else "uploads",
-                    "updated_at": self.files.iso(entry[0].stat().st_mtime)
-                    if entry
-                    else None,
+                    "updated_at": self.files.iso(entry[0].stat().st_mtime) if entry else None,
                 }
             )
         return docs
@@ -109,9 +107,7 @@ class KBManager:
         doc_id: str | None = None,
     ) -> dict:
         """上传文档（Markdown 或其它格式），委托给文档写服务。"""
-        return await self.documents.upload(
-            filename, data, overwrite=overwrite, doc_id=doc_id
-        )
+        return await self.documents.upload(filename, data, overwrite=overwrite, doc_id=doc_id)
 
     async def save_body(self, doc_id: str, body: str) -> dict:
         """保存文档正文，委托给文档写服务。"""
@@ -145,9 +141,7 @@ class KBManager:
                     expand_neighbors=expand_neighbors,
                 )
             else:
-                result = await retrieve(
-                    query, self.embeddings, self.store, top_k=k, threshold=th
-                )
+                result = await retrieve(query, self.embeddings, self.store, top_k=k, threshold=th)
             return result, k, th
         except Exception as exc:
             logger.warning("retrieval failed", exc_info=True)
