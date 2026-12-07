@@ -85,6 +85,19 @@ class Settings(BaseSettings):
     eval_max_questions: int = 500
     eval_max_generate_pairs: int = 100
 
+    # 可观测性：OTLP/HTTP 导出（默认关闭，未配置时与接入前零差异）
+    otel_exporter_otlp_endpoint: str = ""
+    # 形如 key=value,key2=value2；用于带鉴权的 OTLP 后端
+    otel_exporter_otlp_headers: str = ""
+    otel_service_name: str = "agentlab"
+    otel_sdk_disabled: bool = False
+    # Langfuse：public/secret 均配置时启用 LLM trace；可指向 Cloud / lite / 自托管
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    # 区分环境，避免测试 trace 污染生产看板
+    langfuse_tracing_environment: str = "default"
+
     # 运行时：输入长度与日志级别
     max_message_chars: int = 2000
     log_level: str = "INFO"

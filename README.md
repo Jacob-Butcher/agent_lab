@@ -244,6 +244,45 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `RERANK_BASE_URL` / `RERANK_CANDIDATES` / `RERANK_TIMEOUT_SECONDS` | 重排接口地址（中国区默认）/ 送入重排候选数 / 超时秒数 |
 | `RAG_NEIGHBOR_EXPANSION_ENABLED` / `RAG_NEIGHBOR_MAX_CHUNKS` / `RAG_NEIGHBOR_MAX_TOKENS` | 聊天检索邻页扩展开关 / 最多附带页块数 / 邻页 token 预算，默认 `true` / `2` / `800` |
 | `RAG_NEIGHBOR_MIN_OVERLAP` / `RAG_NEIGHBOR_SKIP_NOISE` | 邻页与 query 的最小词项重叠比例（默认 `0.2`）/ 跳过目录、封面、致谢等噪声页（默认 `true`） |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | 可选 OTLP/HTTP 导出地址与认证头（`key=value,key2=value2`）；地址留空则关闭导出 |
+| `OTEL_SERVICE_NAME` / `OTEL_SDK_DISABLED` | 服务名（默认 `agentlab`）/ `true` 时显式关闭全部导出 |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 可选 Langfuse 凭据；两者均配置时启用 LLM trace |
+| `LANGFUSE_BASE_URL` | Langfuse 地址，默认 Cloud；可指向本地 lite / 自托管 |
+| `LANGFUSE_TRACING_ENVIRONMENT` | 环境标签（`production` / `staging` / `development`），默认 `default` |
+
+## 可观测性（OpenTelemetry）
+
+主应用与 MCP 进程启动时各装配一个全局 `TracerProvider`。FastAPI 与 MCP SDK 的内置埋点会自动产出 HTTP 请求与 `tools/call` span，无需额外 instrumentation 包；`/api/chat` 的 SSE 兜底错误会把异常类型/摘要写入当前 span 并置为 ERROR。默认不配置任何 OTLP 地址时整条链路为 no-op，行为与接入前一致；`mock` 模式同样保持 no-op。
+
+本地查看链路（Jaeger）：
+
+```bash
+# 先取消 docker-compose.yml 中 jaeger 段注释
+docker compose up -d jaeger
+# .env 增加：OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+docker compose up -d app mcp
+open http://localhost:16686
+```
+
+`traceparent` 由客户端写入 MCP 请求 `params._meta`，MCP 进程会续接调用方 trace；跨进程链路在支持 OTLP 的后端中可见。
+
+### Langfuse（LLM trace）
+
+配置 `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`（以及可选的 `LANGFUSE_BASE_URL`）即可启用：
+
+- `/api/chat` 每轮对话一条 trace，`trace_name=chat-response`，同一 `session_id` 归组；根 observation 为 `chat-response`（输入=用户消息，输出=助手回答），回答生成与查询扩展以 generation 呈现，并带 `chat` 标签。
+- 评测回答与评审分别以 `eval-answer` / `eval-judge` observation 呈现，带输入输出与 `eval` 标签。
+- MCP 的 `ask_knowledge_base` 回答生成以 `mcp-answer` observation 呈现，带 `mcp` 标签。
+- `LANGFUSE_TRACING_ENVIRONMENT` 区分环境，避免测试 trace 混入生产看板；Cloud、本地 lite、自托管只改 `LANGFUSE_BASE_URL`，接入代码不变；凭据缺失或后端不可达时对话不受影响，仅后台导出失败。
+
+本地 lite 验证：
+
+```bash
+uvx langfuse-lite serve --port 3000
+# .env：LANGFUSE_BASE_URL=http://localhost:3000，任意非空 PUBLIC/SECRET KEY
+# 可选集成测试：
+LANGFUSE_TEST_BASE_URL=http://localhost:3000 uv run pytest tests/test_langfuse_tracing.py -q
+```
 
 ## 验收清单（服务器）
 

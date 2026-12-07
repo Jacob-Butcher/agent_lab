@@ -13,15 +13,17 @@ from agentlab.api.kb import create_kb_router
 from agentlab.api.stats import create_stats_router
 from agentlab.config import Settings, get_settings
 from agentlab.kb import KbError
+from agentlab.observability import setup_observability, shutdown_observability
 from agentlab.services import Services, build_services
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """启动时构建服务（若未注入），关闭时释放自身拥有的资源。"""
+    """启动时装配观测与服务（若未注入），关闭时释放自身拥有的资源。"""
+    settings: Settings = app.state.settings
+    setup_observability(settings)
     owned = False
     if app.state.services is None:
-        settings: Settings = app.state.settings
         app.state.services = await build_services(settings)
         owned = True
     try:
@@ -29,6 +31,7 @@ async def lifespan(app: FastAPI):
     finally:
         if owned:
             await app.state.services.close()
+        shutdown_observability()
 
 
 async def _kb_error_handler(request: Request, exc: KbError) -> JSONResponse:
@@ -38,7 +41,13 @@ async def _kb_error_handler(request: Request, exc: KbError) -> JSONResponse:
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
     """构建 FastAPI 应用；可注入 settings/services 便于测试。"""
     settings = settings or get_settings()
-    app = FastAPI(title="Agent Lab 智能客服", lifespan=lifespan)
+    # 导出器由 agentlab.observability 统一装配；显式关闭 FastAPI 的
+    # 环境变量自动配置，避免同一 provider 上重复注册 OTLP processor。
+    app = FastAPI(
+        title="Agent Lab 智能客服",
+        lifespan=lifespan,
+        telemetry={"auto_configure": False},
+    )
     app.state.settings = settings
     app.state.services = services
     app.include_router(create_router())

@@ -61,5 +61,16 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # 可选：本地 Jaeger，用于查看 OTLP/HTTP 链路。取消注释后，在 .env 设置
+  # OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 并重启 app / mcp。
+  # jaeger:
+  #   image: jaegertracing/all-in-one:1.62
+  #   environment:
+  #     COLLECTOR_OTLP_ENABLED: "true"
+  #   ports:
+  #     - "16686:16686"   # Jaeger UI
+  #     - "4318:4318"     # OTLP/HTTP
+  #   restart: unless-stopped
+
 volumes:
   pgdata:

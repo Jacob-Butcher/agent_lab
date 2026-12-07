@@ -11,6 +11,7 @@ from typing import Any
 from agentlab.config import Settings
 from agentlab.eval.answers import message_text
 from agentlab.eval.metrics import finite
+from agentlab.observability import observation, trace_attributes
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +37,17 @@ async def fallback_judge(settings: Settings, samples: list[dict]) -> list[dict]:
             f"问题：{sample['question']}\n参考答案：{sample['reference']}\n"
             f"模型回答：{sample['answer']}\n参考资料：{sample['contexts']}"
         )
-        result = await chat.ainvoke([HumanMessage(content=prompt)])
-        raw = message_text(result.content)
+        with trace_attributes(
+            trace_name="eval-judge", tags=["eval"]
+        ), observation(
+            "eval-judge",
+            model=getattr(chat, "model_name", None),
+            input=prompt,
+        ) as span:
+            result = await chat.ainvoke([HumanMessage(content=prompt)])
+            raw = message_text(result.content)
+            if span is not None:
+                span.update(output=raw)
         try:
             data = _parse_json_object(raw)
             scores.append(
@@ -87,14 +97,26 @@ async def ragas_scores(settings: Settings, samples: list[dict]) -> list[dict]:
         ]
         llm = LangchainLLMWrapper(build_chat_model(settings))
         embeddings = LangchainEmbeddingsWrapper(build_embeddings(settings))
-    result = await aevaluate(
-        dataset=dataset,
-        metrics=metrics,
-        llm=llm,
-        embeddings=embeddings,
-        raise_exceptions=False,
-        show_progress=False,
-    )
+    with trace_attributes(
+        trace_name="eval-judge", tags=["eval"]
+    ), observation(
+        "eval-judge-ragas",
+        as_type="span",
+        input={
+            "samples": len(samples),
+            "metrics": [type(metric).__name__ for metric in metrics],
+        },
+    ) as span:
+        result = await aevaluate(
+            dataset=dataset,
+            metrics=metrics,
+            llm=llm,
+            embeddings=embeddings,
+            raise_exceptions=False,
+            show_progress=False,
+        )
+        if span is not None:
+            span.update(output=list(result.scores))
     return list(result.scores)
 
 

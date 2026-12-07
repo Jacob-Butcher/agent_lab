@@ -16,6 +16,7 @@ from agentlab.eval.metrics import (
     page_from_heading,
     recall_at,
 )
+from agentlab.observability import observation, trace_attributes
 
 __all__ = [
     "is_relevant",
@@ -76,9 +77,21 @@ async def run_evaluation(
                     "ndcg": ndcg_at(hits, 10, ideal_count=ideal_count),
                 }
             context_rows = result.context_chunks or rows
-            answer = await answer_question(
-                services.chat, item["question"], rows, context=result.context
-            )
+            with trace_attributes(
+                trace_name="eval-answer", tags=["eval"]
+            ), observation(
+                "eval-answer",
+                model=getattr(services.chat, "model_name", None),
+                input=[{"role": "user", "content": item["question"]}],
+                metadata={"retrieved_chunks": len(rows)},
+            ) as span:
+                answer = await answer_question(
+                    services.chat, item["question"], rows, context=result.context
+                )
+                if span is not None:
+                    span.update(
+                        output=[{"role": "assistant", "content": answer}]
+                    )
         except Exception as exc:
             per_question.append(
                 {
