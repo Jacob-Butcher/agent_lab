@@ -18,6 +18,11 @@ Python `agent-lab` 目前只有本地 RAG，无法调用 Java `tool-gateway` 暴
   - 有登录用户时透传用户 access token；
   - 无用户上下文时用 `service-client` 的 client_credentials token；
   - 可通过 `MCP_SEND_AUTH=false` 关闭认证（仅本地无鉴权 Gateway）。
+- `tools/list` 缓存：
+  - 尊重服务端 `ttlMs` / `cacheScope`；
+  - `ttlMs=0` 不缓存；缺失时用 `MCP_TOOLS_CACHE_TTL_SECONDS` 兜底；
+  - session 重建时清空缓存；
+  - 分类节点与工具执行节点共享缓存。
 - 新增受认证保护的 API：
   - `GET /api/mcp/tools`
   - `POST /api/mcp/tools/{name}/call`

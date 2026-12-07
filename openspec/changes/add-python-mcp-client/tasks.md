@@ -6,6 +6,8 @@
 - [x] 1.2 实现 `agentlab.mcp.McpClient`：initialize、initialized、tools/list、tools/call
 - [x] 1.3 支持 JSON 与 SSE 响应；保存/复用 session；失效时重初始化一次
 - [x] 1.4 错误类型与超时处理，不泄露 token
+- [x] 1.5 `tools/list` 缓存：ttlMs、cacheScope、兜底 TTL、session 重建清空
+- [x] 1.6 `classify` 使用缓存目录，`respond` 复用同一缓存
 
 ## 2. FastAPI 接入
 

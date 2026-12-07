@@ -201,8 +201,11 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `AUTH_SERVICE_CLIENT_ID` / `AUTH_SERVICE_CLIENT_SECRET` / `AUTH_SERVICE_SCOPE` | 出站 client_credentials 服务身份 |
 | `TOOL_GATEWAY_URL` | MCP Gateway 地址（诊断与 `/api/mcp` 工具调用共用） |
 | `MCP_TIMEOUT_SECONDS` / `MCP_PROTOCOL_VERSION` | MCP 请求超时（默认 30s）/ 协议版本 |
+| `MCP_TOOLS_CACHE_TTL_SECONDS` | 服务端未返回 `ttlMs` 时 tools/list 的客户端缓存时间，默认 60s；0 表示不缓存 |
 | `MCP_CLIENT_NAME` / `MCP_SEND_AUTH` | MCP client 标识 / 是否发送 Bearer token（本地无鉴权 Gateway 设 false） |
 | `MCP_CHAT_ENABLED` / `MCP_CHAT_TOOLS` / `MCP_MAX_TOOL_ROUNDS` | 问答是否允许模型调用 MCP 工具 / 允许的工具白名单（逗号分隔） / 最大工具轮次（默认 3） |
+| `INTENT_ROUTING_ENABLED` | 是否启用意图分流（闲聊 / 知识库 / 工具 / 澄清 / 越界），默认 `false` |
+| `INTENT_CONFIDENCE_THRESHOLD` / `INTENT_CLASSIFY_TIMEOUT_SECONDS` | 意图置信度阈值（默认 0.6）/ 分类超时秒数（默认 3） |
 | `ADMIN_TOKEN` | `AUTH_ENABLED=false` 时的管理页令牌；开启认证后改用 JWT 角色 |
 
 ## 认证（可选）
@@ -306,6 +309,37 @@ docker compose -f docker-compose.auth.yml up -d --build
 | 管理员接口 403 | 当前 token 没有 `SUPPORT` 角色；用 `demo/demo` 用户 |
 | 浏览器跳转到自己的 localhost | `AUTH_PUBLIC_ORIGIN` 仍是默认值，远程部署要改成服务器可达地址 |
 
+## 意图识别
+
+`INTENT_ROUTING_ENABLED=true` 时，图在 `normalize` 之后增加 `classify` 节点：
+
+```text
+normalize → classify
+  ├─ chit_chat      → respond（闲聊，跳过检索）
+  ├─ kb_question    → retrieve → respond（纯 RAG）
+  ├─ tool_use       → retrieve → respond（优先调用 MCP 工具）
+  ├─ clarify        → respond（提示补充信息）
+  └─ out_of_scope   → respond（说明能力边界）
+```
+
+分类策略：
+
+1. **规则优先**：问候/感谢 → 闲聊；天气/气温等词且 MCP 开启 → 工具；过短或过于模糊 → 澄清。
+2. **模型兜底**：其余问题让 chat 模型输出 `{"intent": "...", "confidence": ...}`；
+   分类前会读取 MCP `tools/list`（带缓存），把工具名/描述放进提示词；
+   低于 `INTENT_CONFIDENCE_THRESHOLD` 时回退 `kb_question`。
+3. **失败降级**：分类超时/解析失败回退 `kb_question`，不影响正常问答。
+4. **工具绑定收紧**：只有 `tool_use` 才把 MCP 工具绑定给模型；`kb_question` 不会误调工具。
+
+SSE 会额外发送：
+
+```text
+event: intent
+data: {"intent": "chit_chat"}
+```
+
+同时写入当前 span 的 `chat.intent` 属性，便于在 Langfuse/OTel 中统计。
+
 ## MCP 工具调用（Python 客户端）
 
 Python 侧新增最小 MCP Streamable HTTP 客户端，可调用 Java `tool-gateway` 暴露的工具：
@@ -337,6 +371,16 @@ curl -s -X POST http://localhost:8080/api/mcp/tools/get_weather/call \
   -H 'Content-Type: application/json' \
   -d '{"arguments":{"city":"北京"}}'
 ```
+
+MCP 客户端会缓存 `tools/list`：
+
+- 服务端返回 `ttlMs` 时按其过期；
+- `ttlMs=0` 时不缓存；
+- 未返回 `ttlMs` 时使用 `MCP_TOOLS_CACHE_TTL_SECONDS` 兜底；
+- `cacheScope=public` 按 Gateway 共享，`private` 按 token 隔离；
+- session 重建时自动清空缓存。
+
+分类节点和工具执行节点复用同一份缓存，同一次问答最多只发一次 `tools/list`。
 
 两个 Docker 网络部署时，`TOOL_GATEWAY_URL` 用 `http://host.docker.internal:8082/mcp`；
 同一个认证栈内用 `http://tool-gateway:8082/mcp`。

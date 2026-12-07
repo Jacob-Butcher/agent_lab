@@ -29,6 +29,20 @@ Python Agent 通过 MCP Streamable HTTP 调用 Java tool-gateway 暴露的工具
 - **WHEN** 带旧 session 的请求返回 400/404
 - **THEN** 客户端重新初始化并重试，成功后返回结果
 
+### Requirement: 工具目录缓存
+
+客户端 SHALL 缓存 `tools/list`：服务端返回 `ttlMs` 时按其过期，`ttlMs=0` 时不缓存；未返回时使用可配置兜底 TTL。`cacheScope=private` 时 MUST 按 token 隔离，`public` 时可按 Gateway 共享。session 重建时 SHALL 清空缓存。
+
+#### Scenario: 缓存命中
+
+- **WHEN** 短时间内多次需要工具目录
+- **THEN** 未过期时复用缓存，不重复发送 `tools/list`
+
+#### Scenario: 明确不缓存
+
+- **WHEN** 服务端返回 `ttlMs=0`
+- **THEN** 下一次请求重新发起 `tools/list`
+
 ### Requirement: 出站认证选择
 
 客户端 SHALL 优先使用调用方 access token；无调用方时 SHALL 使用 service-client 的 client_credentials token；`MCP_SEND_AUTH=false` 时 MUST NOT 发送 Authorization。
