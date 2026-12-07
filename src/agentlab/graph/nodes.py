@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.config import get_stream_writer
 
 from agentlab.core.config import Settings
 from agentlab.core.memory import SessionMemory
@@ -48,6 +49,27 @@ TOOL_PROMPT = (
 )
 
 MAX_TOOL_RESULT_CHARS = 4000
+MAX_THINKING_PREVIEW_CHARS = 300
+
+
+def _emit(payload: dict) -> None:
+    """向 API 的自定义流发送思考步骤；非流式调用时静默忽略。"""
+    try:
+        writer = get_stream_writer()
+        writer(payload)
+    except Exception:
+        return
+
+
+def _preview(value, limit: int = MAX_THINKING_PREVIEW_CHARS) -> str:
+    if isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError):
+            text = str(value)
+    return text[:limit]
 
 INTENT_CHIT_CHAT = "chit_chat"
 INTENT_KB_QUESTION = "kb_question"
@@ -213,12 +235,21 @@ def make_nodes(
 
     async def classify(state: dict) -> dict:
         """规则优先、模型兜底地判断问题意图。"""
+        _emit({"stage": "intent", "status": "started"})
         query = state["query"]
         tools_enabled = mcp is not None and settings.mcp_chat_enabled
         ruled = _rule_intent(query, tools_enabled=tools_enabled)
         if ruled is not None:
             intent, confidence = ruled
             logger.info("intent=%s confidence=%.2f query=%r", intent, confidence, query[:80])
+            _emit(
+                {
+                    "stage": "intent",
+                    "status": "done",
+                    "intent": intent,
+                    "confidence": confidence,
+                }
+            )
             return {"intent": intent}
 
         catalog: list[dict] = []
@@ -257,9 +288,18 @@ def make_nodes(
         if intent == INTENT_TOOL_USE and not tools_available:
             intent = INTENT_KB_QUESTION
         logger.info("intent=%s confidence=%.2f query=%r", intent, confidence, query[:80])
+        _emit(
+            {
+                "stage": "intent",
+                "status": "done",
+                "intent": intent,
+                "confidence": confidence,
+            }
+        )
         return {"intent": intent}
 
     async def retrieve_node(state: dict) -> dict:
+        _emit({"stage": "retrieval", "status": "started", "query": state["query"]})
         if retriever is not None:
             # 只有聊天节点开启邻居扩展；管理页预览与评测走默认不扩展。
             result = await retriever.retrieve(
@@ -276,6 +316,13 @@ def make_nodes(
                 top_k=settings.rag_top_k,
                 threshold=settings.rag_score_threshold,
             )
+        _emit(
+            {
+                "stage": "retrieval",
+                "status": "done",
+                "count": len(result.chunks),
+            }
+        )
         return {
             "retrieved": [row.to_citation() for row in result.chunks],
             "citations": result.citations,
@@ -305,6 +352,7 @@ def make_nodes(
         ]
         if not selected:
             return None
+        _emit({"stage": "tools", "status": "available", "count": len(selected)})
         specs = [_tool_spec(tool) for tool in selected]
         try:
             tool_chat = chat.bind_tools(specs)
@@ -333,12 +381,34 @@ def make_nodes(
                     name = str(call.get("name") or "")
                     raw_arguments = call.get("args")
                     arguments = raw_arguments if isinstance(raw_arguments, dict) else {}
+                    _emit(
+                        {
+                            "stage": "tool_call",
+                            "tool": name,
+                            "arguments": _preview(arguments),
+                        }
+                    )
                     try:
                         result = await mcp.call_tool(token, name, arguments)
                         output = _tool_result_text(result)
+                        _emit(
+                            {
+                                "stage": "tool_result",
+                                "tool": name,
+                                "isError": bool(result.get("isError")),
+                                "preview": _preview(output),
+                            }
+                        )
                     except Exception as exc:
                         logger.warning("MCP tool %s failed: %s", name, type(exc).__name__)
                         output = f"工具调用失败：{type(exc).__name__}"
+                        _emit(
+                            {
+                                "stage": "tool_error",
+                                "tool": name,
+                                "error": type(exc).__name__,
+                            }
+                        )
                     conversation.append(
                         ToolMessage(
                             content=output,
@@ -361,12 +431,15 @@ def make_nodes(
         intent = state.get("intent") or INTENT_KB_QUESTION
         if settings.intent_routing_enabled:
             if intent == INTENT_CLARIFY:
+                _emit({"stage": "answer", "status": "done", "kind": intent})
                 await memory.append(state["session_id"], state["query"], CLARIFY_ANSWER)
                 return {"answer": CLARIFY_ANSWER}
             if intent == INTENT_OUT_OF_SCOPE:
+                _emit({"stage": "answer", "status": "done", "kind": intent})
                 await memory.append(state["session_id"], state["query"], OUT_OF_SCOPE_ANSWER)
                 return {"answer": OUT_OF_SCOPE_ANSWER}
 
+        _emit({"stage": "generation", "status": "started"})
         tools_enabled = (
             mcp is not None
             and settings.mcp_chat_enabled

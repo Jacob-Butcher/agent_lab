@@ -142,6 +142,10 @@ class Settings(BaseSettings):
     intent_routing_enabled: bool = False
     intent_confidence_threshold: float = 0.6
     intent_classify_timeout_seconds: float = 3.0
+    # 思考过程展示：执行阶段默认开启；模型原始 reasoning 默认关闭
+    show_thinking: bool = True
+    show_model_reasoning: bool = False
+    thinking_max_chars: int = 4000
 
     @property
     def is_mock(self) -> bool:
@@ -253,6 +257,8 @@ class Settings(BaseSettings):
             raise ValueError("INTENT_CONFIDENCE_THRESHOLD must be between 0 and 1")
         if self.intent_classify_timeout_seconds <= 0:
             raise ValueError("INTENT_CLASSIFY_TIMEOUT_SECONDS must be positive")
+        if self.thinking_max_chars <= 0:
+            raise ValueError("THINKING_MAX_CHARS must be positive")
 
 
 @lru_cache

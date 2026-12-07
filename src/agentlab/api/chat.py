@@ -59,6 +59,29 @@ def _chunk_text(content: Any) -> str:
     return ""
 
 
+def _reasoning_text(chunk: Any) -> str:
+    """兼容不同模型的 reasoning_content 位置。"""
+    additional = getattr(chunk, "additional_kwargs", None) or {}
+    if isinstance(additional, dict):
+        reasoning = additional.get("reasoning_content") or additional.get("reasoning")
+        if reasoning:
+            return str(reasoning)
+    metadata = getattr(chunk, "response_metadata", None) or {}
+    if isinstance(metadata, dict):
+        reasoning = metadata.get("reasoning_content") or metadata.get("reasoning")
+        if reasoning:
+            return str(reasoning)
+    content = getattr(chunk, "content", None)
+    if isinstance(content, list):
+        parts = [
+            str(part.get("text") or part.get("reasoning") or "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") in {"reasoning", "thinking"}
+        ]
+        return "".join(parts)
+    return ""
+
+
 def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
     """构建聊天与历史消息路由。"""
     router = APIRouter()
@@ -121,15 +144,32 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                                     "session_id": body.session_id,
                                     "mcp_token": mcp_token,
                                 },
-                                stream_mode=["messages", "updates"],
+                                stream_mode=["messages", "updates", "custom"],
                                 config=config,
                             ):
                                 if mode == "messages":
                                     chunk, metadata = payload
                                     if metadata.get("langgraph_node") == "respond":
+                                        if services.settings.show_model_reasoning:
+                                            reasoning = _reasoning_text(chunk)
+                                            if reasoning:
+                                                reasoning = reasoning[
+                                                    : services.settings.thinking_max_chars
+                                                ]
+                                                queue.put_nowait(
+                                                    ("reasoning", {"text": reasoning})
+                                                )
                                         text = _chunk_text(chunk.content)
                                         if text:
                                             queue.put_nowait(("token", {"text": text}))
+                                elif mode == "custom":
+                                    if services.settings.show_thinking:
+                                        payload_dict = (
+                                            payload
+                                            if isinstance(payload, dict)
+                                            else {"message": str(payload)}
+                                        )
+                                        queue.put_nowait(("thinking", payload_dict))
                                 elif mode == "updates":
                                     for node, update in payload.items():
                                         if node == "classify":

@@ -27,6 +27,22 @@
     .user { align-self: flex-end; background: #2563eb; color: #fff; }
     .assistant { align-self: flex-start; background: #fff; border: 1px solid #e6e8eb; }
     .sources { margin-top: 10px; font-size: 12px; white-space: normal; }
+    .thinking { margin: 0 0 10px; font-size: 12px; color: #6b7280; white-space: normal; }
+    .thinking summary { cursor: pointer; color: #2563eb; user-select: none; }
+    .thinking-body {
+      margin-top: 8px; padding: 8px 10px; background: #f9fafb;
+      border: 1px solid #e5e7eb; border-radius: 8px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .thinking-item { line-height: 1.5; word-break: break-word; }
+    .reasoning { margin: 0 0 10px; font-size: 12px; color: #6b7280; white-space: normal; }
+    .reasoning summary { cursor: pointer; color: #7c3aed; user-select: none; }
+    .reasoning-body {
+      margin-top: 8px; padding: 8px 10px; background: #faf5ff;
+      border: 1px solid #ede9fe; border-radius: 8px; white-space: pre-wrap;
+      max-height: 240px; overflow: auto; font-family: ui-monospace, Menlo, monospace;
+      font-size: 11px; line-height: 1.5;
+    }
     .sources summary { cursor: pointer; color: #2563eb; user-select: none; }
     .sources[open] summary { margin-bottom: 6px; }
     .source-list { display: flex; flex-direction: column; gap: 6px; }
@@ -191,6 +207,86 @@
     window.addEventListener("error", (e) => {
       console.error("[agentlab] 前端异常:", e.message);
     });
+
+    function ensureThinking(bubble) {
+      let details = bubble.querySelector("details.thinking");
+      if (!details) {
+        details = document.createElement("details");
+        details.className = "thinking";
+        details.open = true;
+        const summary = document.createElement("summary");
+        summary.textContent = "思考过程";
+        const body = document.createElement("div");
+        body.className = "thinking-body";
+        details.appendChild(summary);
+        details.appendChild(body);
+        bubble.insertBefore(details, bubble.querySelector(".text"));
+      }
+      return details;
+    }
+
+    function appendThinking(bubble, text) {
+      const details = ensureThinking(bubble);
+      const body = details.querySelector(".thinking-body");
+      const item = document.createElement("div");
+      item.className = "thinking-item";
+      item.textContent = text;
+      body.appendChild(item);
+      details.querySelector("summary").textContent =
+        `思考过程（${body.children.length} 步）`;
+    }
+
+    function appendReasoning(bubble, text) {
+      if (!text) return;
+      let details = bubble.querySelector("details.reasoning");
+      if (!details) {
+        details = document.createElement("details");
+        details.className = "reasoning";
+        details.open = false;
+        const summary = document.createElement("summary");
+        summary.textContent = "模型推理";
+        const body = document.createElement("pre");
+        body.className = "reasoning-body";
+        details.appendChild(summary);
+        details.appendChild(body);
+        bubble.insertBefore(details, bubble.querySelector(".text"));
+      }
+      details.querySelector(".reasoning-body").textContent += text;
+    }
+
+    function thinkingText(payload) {
+      const stage = payload.stage || "";
+      if (stage === "intent" && payload.status === "done") {
+        return `意图：${payload.intent || ""}`;
+      }
+      if (stage === "intent") return "识别意图";
+      if (stage === "retrieval" && payload.status === "started") {
+        return `检索知识库：${payload.query || ""}`;
+      }
+      if (stage === "retrieval" && payload.status === "done") {
+        return `检索完成，命中 ${payload.count ?? 0} 条`;
+      }
+      if (stage === "tools") return `可用工具 ${payload.count ?? 0} 个`;
+      if (stage === "tool_call") {
+        return `调用工具 ${payload.tool || ""}（${payload.arguments || ""}）`;
+      }
+      if (stage === "tool_result") {
+        return `工具返回${payload.isError ? "失败" : "成功"}：${payload.preview || ""}`;
+      }
+      if (stage === "tool_error") {
+        return `工具 ${payload.tool || ""} 调用失败：${payload.error || ""}`;
+      }
+      if (stage === "generation") return "生成回答";
+      if (stage === "answer") return "直接回答";
+      return payload.message || JSON.stringify(payload);
+    }
+
+    function collapseThinking(bubble) {
+      for (const selector of ["details.thinking", "details.reasoning"]) {
+        const details = bubble.querySelector(selector);
+        if (details) details.open = false;
+      }
+    }
 
     function addMessage(role, text) {
       const el = document.createElement("div");
@@ -527,6 +623,10 @@
             if (event === "token") {
               answer += payload.text;
               scheduleMarkdown(bubble, answer, citations);
+            } else if (event === "thinking") {
+              appendThinking(bubble, thinkingText(payload));
+            } else if (event === "reasoning") {
+              appendReasoning(bubble, payload.text || "");
             } else if (event === "citation") {
               citations.push(payload);
               renderCitations(bubble, citations);
@@ -535,8 +635,10 @@
               const finalCitations = payload.citations || citations;
               renderCitations(bubble, finalCitations);
               renderMarkdown(textEl, answer, finalCitations);
+              collapseThinking(bubble);
             } else if (event === "stopped") {
               bubble._stopped = true;
+              collapseThinking(bubble);
               if (!answer) textEl.textContent = "已停止生成。";
             } else if (event === "error") {
               textEl.textContent = `服务异常：${payload.message}`;
