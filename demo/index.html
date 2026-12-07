@@ -102,6 +102,8 @@
     }
     button { padding: 0 22px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
     button:disabled { background: #9ca3af; cursor: not-allowed; }
+    button.stop { background: #dc2626; }
+    button.stop:hover { background: #b91c1c; }
     .hint { font-size: 12px; color: #9ca3af; padding: 0 20px 10px; }
   </style>
 </head>
@@ -122,6 +124,7 @@
     <div id="messages"></div>
     <form id="form">
       <textarea id="input" placeholder="例如：Spring 事务的传播行为有哪些？" maxlength="2000"></textarea>
+      <button id="stop" type="button" class="stop hidden">停止</button>
       <button id="send" type="submit">发送</button>
     </form>
     <div class="hint">Enter 发送，Shift+Enter 换行</div>
@@ -141,6 +144,14 @@
     const form = document.getElementById("form");
     const input = document.getElementById("input");
     const send = document.getElementById("send");
+    const stop = document.getElementById("stop");
+    let activeRun = null;
+
+    function setGenerating(on) {
+      send.disabled = on;
+      stop.classList.toggle("hidden", !on);
+      stop.disabled = false;
+    }
 
     async function loadAuthState() {
       try {
@@ -454,6 +465,7 @@
       bubble._mdQueued = true;
       requestAnimationFrame(() => {
         bubble._mdQueued = false;
+        if (bubble._stopped) return;
         renderMarkdown(
           bubble.querySelector(".text"),
           bubble._mdText || "",
@@ -464,17 +476,26 @@
     }
 
     async function sendMessage(message) {
+      if (activeRun) return;
+      const controller = new AbortController();
+      const requestId = makeSessionId();
+      activeRun = { controller, requestId };
+      setGenerating(true);
       addMessage("user", message);
       const bubble = addMessage("assistant", "");
       const textEl = bubble.querySelector(".text");
       const citations = [];
       let answer = "";
-      send.disabled = true;
       try {
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId, message }),
+          signal: controller.signal,
+          body: JSON.stringify({
+            session_id: sessionId,
+            message,
+            request_id: requestId,
+          }),
         });
         if (response.status === 401) {
           location.href = "/auth/login?next=" + encodeURIComponent(location.pathname);
@@ -514,6 +535,9 @@
               const finalCitations = payload.citations || citations;
               renderCitations(bubble, finalCitations);
               renderMarkdown(textEl, answer, finalCitations);
+            } else if (event === "stopped") {
+              bubble._stopped = true;
+              if (!answer) textEl.textContent = "已停止生成。";
             } else if (event === "error") {
               textEl.textContent = `服务异常：${payload.message}`;
             }
@@ -521,14 +545,41 @@
           messagesEl.scrollTop = messagesEl.scrollHeight;
         }
       } catch (error) {
-        textEl.textContent = `请求失败：${error.message}`;
+        if (error.name === "AbortError") {
+          bubble._stopped = true;
+          textEl.textContent = answer ? `${answer}\n\n（已停止生成）` : "已停止生成。";
+        } else {
+          textEl.textContent = `请求失败：${error.message}`;
+        }
       } finally {
-        send.disabled = false;
+        if (activeRun && activeRun.requestId === requestId) {
+          activeRun = null;
+          setGenerating(false);
+        }
       }
     }
 
+    async function stopGeneration() {
+      const run = activeRun;
+      if (!run) return;
+      stop.disabled = true;
+      try {
+        await fetch("/api/chat/cancel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ request_id: run.requestId }),
+        });
+      } catch (_) {
+        // 取消接口失败也要 abort 本地流，避免界面卡住。
+      }
+      run.controller.abort();
+    }
+    stop.addEventListener("click", stopGeneration);
+
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (activeRun) return;
       const message = input.value.trim();
       if (!message) return;
       input.value = "";
