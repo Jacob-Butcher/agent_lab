@@ -10,12 +10,14 @@ from fastapi.staticfiles import StaticFiles
 from agentlab.api.chat import create_router
 from agentlab.api.eval import create_eval_router
 from agentlab.api.kb import create_kb_router
+from agentlab.api.security import create_security_router
 from agentlab.api.stats import create_stats_router
 from agentlab.app.services import Services, build_services
 from agentlab.core.config import Settings, get_settings
 from agentlab.core.logging_setup import configure_logging
 from agentlab.kb import KbError
 from agentlab.observability import setup_observability, shutdown_observability
+from agentlab.security import AuthMiddleware, AuthService
 
 
 @asynccontextmanager
@@ -39,8 +41,12 @@ async def _kb_error_handler(request: Request, exc: KbError) -> JSONResponse:
     return JSONResponse({"detail": exc.detail}, status_code=exc.status)
 
 
-def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
-    """构建 FastAPI 应用；可注入 settings/services 便于测试。"""
+def create_app(
+    settings: Settings | None = None,
+    services: Services | None = None,
+    auth: AuthService | None = None,
+) -> FastAPI:
+    """构建 FastAPI 应用；可注入 settings/services/auth 便于测试。"""
     settings = settings or get_settings()
     configure_logging(settings)
     # 导出器由 agentlab.observability 统一装配；显式关闭 FastAPI 的
@@ -50,8 +56,12 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         lifespan=lifespan,
         telemetry={"auto_configure": False},
     )
+    auth_service = auth or AuthService(settings)
     app.state.settings = settings
     app.state.services = services
+    app.state.auth = auth_service
+    app.add_middleware(AuthMiddleware, auth=auth_service)
+    app.include_router(create_security_router())
     app.include_router(create_router())
     app.include_router(create_kb_router())
     app.include_router(create_eval_router())

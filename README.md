@@ -191,6 +191,116 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 可选 Langfuse 凭据；两者均配置时启用 LLM trace |
 | `LANGFUSE_BASE_URL` | Langfuse 地址，默认 Cloud；可指向本地 lite / 自托管 |
 | `LANGFUSE_TRACING_ENVIRONMENT` | 环境标签（`production` / `staging` / `development`），默认 `default` |
+| `AUTH_ENABLED` | 是否接入 token-service 的 JWT 认证，默认 `false` |
+| `AUTH_ISSUER` / `AUTH_AUDIENCE` | JWT issuer / 必须包含的 audience，默认 `http://localhost:9000` / `agentlab-mcp` |
+| `AUTH_JWKS_URI` / `AUTH_TOKEN_URI` / `AUTH_AUTHORIZE_URI` | 留空时由 `AUTH_ISSUER` 推导；Docker 内后端需把前两个指向 `host.docker.internal` |
+| `AUTH_CLIENT_ID` / `AUTH_REDIRECT_URI` / `AUTH_SCOPES` | 浏览器登录的 public client、回调地址与请求 scope |
+| `AUTH_ADMIN_ROLES` / `AUTH_CHAT_SCOPES` | 管理接口所需角色（默认 `SUPPORT`）/ 聊天额外 scope 要求（默认空） |
+| `AUTH_COOKIE_SECURE` / `AUTH_SESSION_TTL_SECONDS` | HTTPS 部署设为 `true` / 会话有效期（默认 7 天） |
+| `AUTH_SERVICE_CLIENT_ID` / `AUTH_SERVICE_CLIENT_SECRET` / `AUTH_SERVICE_SCOPE` | 出站 client_credentials 服务身份 |
+| `TOOL_GATEWAY_URL` | `/api/auth/diagnostics` 探测的 MCP Gateway 地址 |
+| `ADMIN_TOKEN` | `AUTH_ENABLED=false` 时的管理页令牌；开启认证后改用 JWT 角色 |
+
+## 认证（可选）
+
+Python Agent 支持接入同项目的 Java `token-service`（Spring Authorization Server）：
+
+- **入站**：校验 `Authorization: Bearer <JWT>` 或浏览器会话，按 roles/scopes 授权；
+- **出站**：优先透传调用方 token；无调用方时用 `client_credentials` 获取服务 token。
+
+默认 `AUTH_ENABLED=false`，行为与接入前完全一致。开启步骤：
+
+```bash
+# 1. 启动 token-service（默认 http://localhost:9000）
+cd ../java-tool-gateway/token-service && mvn spring-boot:run
+
+# 2. .env 写入（本地 uvicorn:8080）
+AUTH_ENABLED=true
+AUTH_ISSUER=http://localhost:9000
+AUTH_AUDIENCE=agentlab-mcp
+AUTH_REDIRECT_URI=http://localhost:8080/callback
+AUTH_ADMIN_ROLES=SUPPORT
+AUTH_SERVICE_CLIENT_ID=service-client
+AUTH_SERVICE_CLIENT_SECRET=service-secret
+
+# 3. 启动应用
+MODEL_PROVIDER=mock MEMORY_BACKEND=memory STORE_BACKEND=memory \
+  uv run uvicorn agentlab.app.main:app --port 8080
+```
+
+浏览器打开 `http://localhost:8080`，点「登录」会跳转 token-service 表单登录（默认 `demo/demo`），回调后建立 HttpOnly 会话。管理页同样走该登录态，`demo` 用户拥有 `SUPPORT` 角色。
+
+| 路径 | 要求 |
+|---|---|
+| `POST /api/chat`、`GET /api/sessions/*` | 已登录；配置 `AUTH_CHAT_SCOPES` 后还需对应 scope |
+| `/api/kb/*`、`/api/eval/*`、`/api/stats/*`、`/api/auth/diagnostics`、`/admin*` | 管理员角色（`AUTH_ADMIN_ROLES`） |
+| 其他静态页面 | 公开 |
+
+API 客户端可直接带 Bearer token：
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:9000/oauth2/token \
+  -u 'service-client:service-secret' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'grant_type=client_credentials&scope=tools%3Aread' | jq -r .access_token)
+
+curl -s -X POST http://localhost:8080/api/chat \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"session_id":"session-1234","message":"退款多久到账"}'
+```
+
+出站诊断（需要管理员登录态；`service-client` token 只有 `tools:read`，没有 `SUPPORT` 角色）：
+
+```bash
+# 浏览器登录 demo/demo 后，访问：
+curl -s http://localhost:8080/api/auth/diagnostics --cookie 'agentlab_session=<会话 Cookie>'
+```
+
+管理员访问时优先透传自己的 token，因此下游 Gateway 看到的也是同一个用户身份。
+
+> 说明：会话保存在进程内存，多副本需粘性会话或改用 Redis；access token 15 分钟过期，服务端用 refresh token 自动续期。生产必须使用 HTTPS 并设置 `AUTH_COOKIE_SECURE=true`，同时替换 token-service 的 demo 凭据。
+
+### Docker 联调（Python + token-service + gateway）
+
+仓库根目录提供 `docker-compose.auth.yml`，一次启动三个服务；Java 构建上下文是同级目录 `../java-tool-gateway`：
+
+```bash
+cd /path/to/agent-lab
+cp .env.example .env          # 至少确认 DASHSCOPE_API_KEY（或 MODEL_PROVIDER=mock）
+
+docker compose -f docker-compose.auth.yml up -d --build
+docker compose -f docker-compose.auth.yml ps
+curl -s localhost:8081/health
+curl -s localhost:9000/oauth2/jwks
+curl -s localhost:8082/health
+```
+
+打开 `http://localhost:8081`，点“登录”，使用 `demo / demo`。登录后聊天、管理页和 `/api/auth/diagnostics` 都应可用。
+
+本地默认走 `MODEL_PROVIDER=mock` + 内存后端，不需要 PostgreSQL/Redis；要联调真实 RAG，请改用主 `docker-compose.yml` 并补齐 db/redis。
+
+远程服务器上浏览器访问的地址不是 `localhost` 时，必须同时设置两个公开地址：
+
+```bash
+AUTH_PUBLIC_ORIGIN=http://192.168.1.10:9000 \
+APP_PUBLIC_ORIGIN=http://192.168.1.10:8081 \
+docker compose -f docker-compose.auth.yml up -d --build
+```
+
+- `AUTH_PUBLIC_ORIGIN` 同时作为 JWT 的 `iss`、浏览器 authorize/token 地址；
+- `APP_PUBLIC_ORIGIN/callback` 是登录回调，必须与 token-service 注册的 redirect URI 一致；
+- 容器之间仍走 `token-service:9000` / `tool-gateway:8082`，不要改成 localhost；
+- HTTPS 域名部署时使用 `https://...` 并设置 `AUTH_COOKIE_SECURE=true`。
+
+常见问题：
+
+| 现象 | 排查 |
+|---|---|
+| 登录后回调 401/redirect_uri 错误 | `APP_PUBLIC_ORIGIN/callback` 与 token-service 的 `AUTH_MCP_REDIRECT_URIS` 不一致 |
+| 页面能打开但聊天一直 401 | app 容器的 `AUTH_JWKS_URI`/`AUTH_TOKEN_URI` 没指向 `http://token-service:9000/...` |
+| 管理员接口 403 | 当前 token 没有 `SUPPORT` 角色；用 `demo/demo` 用户 |
+| 浏览器跳转到自己的 localhost | `AUTH_PUBLIC_ORIGIN` 仍是默认值，远程部署要改成服务器可达地址 |
 
 ## 可观测性（OpenTelemetry）
 

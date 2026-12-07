@@ -20,6 +20,8 @@
       padding: 6px 12px; border: 1px solid #dbe3f5; border-radius: 8px; background: #eef4ff;
     }
     .admin-link:hover { background: #e0ebff; }
+    .header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .auth-user { font-size: 13px; color: #374151; }
     #messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
     .msg { max-width: 82%; padding: 10px 14px; border-radius: 12px; line-height: 1.6; white-space: pre-wrap; }
     .user { align-self: flex-end; background: #2563eb; color: #fff; }
@@ -110,7 +112,12 @@
         <h1>Java 专家 · 知识库问答</h1>
         <p>回答基于你的 Java 知识库；请核对引用内容。</p>
       </div>
-      <a class="admin-link" href="/admin">管理后台</a>
+      <div class="header-actions">
+        <span id="auth-user" class="auth-user hidden"></span>
+        <a id="login-link" class="admin-link hidden" href="/auth/login?next=/">登录</a>
+        <a class="admin-link" href="/admin">管理后台</a>
+        <a id="logout-link" class="admin-link hidden" href="/auth/logout">退出</a>
+      </div>
     </header>
     <div id="messages"></div>
     <form id="form">
@@ -134,6 +141,24 @@
     const form = document.getElementById("form");
     const input = document.getElementById("input");
     const send = document.getElementById("send");
+
+    async function loadAuthState() {
+      try {
+        const response = await fetch("/auth/me", { credentials: "same-origin" });
+        if (response.status === 401) {
+          document.getElementById("login-link").classList.remove("hidden");
+          return;
+        }
+        const data = await response.json();
+        if (!data.enabled) return;
+        document.getElementById("auth-user").textContent = data.user.subject;
+        document.getElementById("auth-user").classList.remove("hidden");
+        document.getElementById("logout-link").classList.remove("hidden");
+      } catch (_) {
+        // 登录态展示失败不影响聊天；API 调用仍会在 401 时跳转登录。
+      }
+    }
+    loadAuthState();
     // crypto.randomUUID() 只在「安全上下文」里存在（HTTPS 或 localhost）。
     // 用 http://<局域网IP>:8081 打开时它是 undefined，会在这里抛错，
     // 后面所有事件监听都绑不上 —— 表现就是「点发送毫无反应」。
@@ -451,6 +476,10 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ session_id: sessionId, message }),
         });
+        if (response.status === 401) {
+          location.href = "/auth/login?next=" + encodeURIComponent(location.pathname);
+          return;
+        }
         if (!response.ok || !response.body) {
           throw new Error(`HTTP ${response.status}`);
         }

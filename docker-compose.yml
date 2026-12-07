@@ -31,6 +31,12 @@ services:
       - ./data/eval:/app/data/eval
     ports:
       - "8081:8080"        # 宿主机 8080 被 Emby Audio 占用，改映射到 8081
+    # 认证开启时，容器内访问宿主机的 token-service：
+    # AUTH_JWKS_URI=http://host.docker.internal:9000/oauth2/jwks
+    # AUTH_TOKEN_URI=http://host.docker.internal:9000/oauth2/token
+    # AUTH_REDIRECT_URI=http://localhost:8081/callback
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
