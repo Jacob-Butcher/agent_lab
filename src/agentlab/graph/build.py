@@ -7,8 +7,8 @@ from agentlab.graph.state import AgentState
 
 
 def _route_after_classify(state: dict) -> str:
-    """知识库/工具意图先检索；闲聊、澄清、越界直接回答。"""
-    return "retrieve" if state.get("intent") in {"kb_question", "tool_use"} else "respond"
+    """只有知识库问题先检索；工具意图直接走作答节点。"""
+    return "retrieve" if state.get("intent") == "kb_question" else "respond"
 
 
 def build_graph(nodes: Nodes):

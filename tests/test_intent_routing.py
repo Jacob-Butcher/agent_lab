@@ -132,6 +132,19 @@ async def test_graph_skips_retrieval_for_chitchat():
     assert retriever.calls == []
 
 
+async def test_graph_skips_retrieval_for_tool_intent():
+    retriever = SpyRetriever()
+    graph = build_graph(nodes(MockChatModel(), mcp=FakeMcp(), retriever=retriever))
+
+    async for _ in graph.astream(
+        {"query": "北京天气怎么样", "session_id": "session-1234"},
+        stream_mode=["updates"],
+    ):
+        pass
+
+    assert retriever.calls == []
+
+
 async def test_graph_retrieves_for_kb_question():
     retriever = SpyRetriever()
     graph = build_graph(nodes(MockChatModel(), retriever=retriever))

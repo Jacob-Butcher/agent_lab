@@ -317,7 +317,7 @@ docker compose -f docker-compose.auth.yml up -d --build
 normalize → classify
   ├─ chit_chat      → respond（闲聊，跳过检索）
   ├─ kb_question    → retrieve → respond（纯 RAG）
-  ├─ tool_use       → retrieve → respond（优先调用 MCP 工具）
+  ├─ tool_use       → respond（只调用 MCP 工具，不走 RAG）
   ├─ clarify        → respond（提示补充信息）
   └─ out_of_scope   → respond（说明能力边界）
 ```
