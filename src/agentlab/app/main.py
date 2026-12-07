@@ -10,12 +10,14 @@ from fastapi.staticfiles import StaticFiles
 from agentlab.api.chat import create_router
 from agentlab.api.eval import create_eval_router
 from agentlab.api.kb import create_kb_router
+from agentlab.api.mcp import create_mcp_router
 from agentlab.api.security import create_security_router
 from agentlab.api.stats import create_stats_router
 from agentlab.app.services import Services, build_services
 from agentlab.core.config import Settings, get_settings
 from agentlab.core.logging_setup import configure_logging
 from agentlab.kb import KbError
+from agentlab.mcp import McpClient
 from agentlab.observability import setup_observability, shutdown_observability
 from agentlab.security import AuthMiddleware, AuthService
 
@@ -27,7 +29,7 @@ async def lifespan(app: FastAPI):
     setup_observability(settings)
     owned = False
     if app.state.services is None:
-        app.state.services = await build_services(settings)
+        app.state.services = await build_services(settings, mcp=app.state.mcp)
         owned = True
     try:
         yield
@@ -45,8 +47,9 @@ def create_app(
     settings: Settings | None = None,
     services: Services | None = None,
     auth: AuthService | None = None,
+    mcp: McpClient | None = None,
 ) -> FastAPI:
-    """构建 FastAPI 应用；可注入 settings/services/auth 便于测试。"""
+    """构建 FastAPI 应用；可注入 settings/services/auth/mcp 便于测试。"""
     settings = settings or get_settings()
     configure_logging(settings)
     # 导出器由 agentlab.observability 统一装配；显式关闭 FastAPI 的
@@ -57,11 +60,19 @@ def create_app(
         telemetry={"auto_configure": False},
     )
     auth_service = auth or AuthService(settings)
+    mcp_client = mcp or McpClient(
+        settings.tool_gateway_url,
+        timeout=settings.mcp_timeout_seconds,
+        protocol_version=settings.mcp_protocol_version,
+        client_name=settings.mcp_client_name,
+    )
     app.state.settings = settings
     app.state.services = services
     app.state.auth = auth_service
+    app.state.mcp = mcp_client
     app.add_middleware(AuthMiddleware, auth=auth_service)
     app.include_router(create_security_router())
+    app.include_router(create_mcp_router())
     app.include_router(create_router())
     app.include_router(create_kb_router())
     app.include_router(create_eval_router())

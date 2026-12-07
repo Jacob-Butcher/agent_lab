@@ -35,6 +35,15 @@ def test_factory_returns_mock_models():
     assert isinstance(build_embeddings(settings), HashEmbeddings)
 
 
+def test_factory_passes_mock_stream_delay():
+    settings = Settings(_env_file=None, model_provider="mock", mock_stream_delay_ms=15)
+
+    model = build_chat_model(settings)
+
+    assert isinstance(model, MockChatModel)
+    assert model.delay_seconds == pytest.approx(0.015)
+
+
 def test_factory_dashscope_requires_key():
     settings = Settings(_env_file=None, model_provider="dashscope", dashscope_api_key="")
     with pytest.raises(ValueError, match="DASHSCOPE_API_KEY"):

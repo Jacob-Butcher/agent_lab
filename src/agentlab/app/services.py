@@ -13,6 +13,7 @@ from agentlab.eval.jobs import EvalJobManager
 from agentlab.graph.build import build_graph
 from agentlab.graph.nodes import make_nodes
 from agentlab.kb import KBManager
+from agentlab.mcp import McpClient
 from agentlab.rag.expansion import build_expander
 from agentlab.rag.hybrid import HybridRetriever
 from agentlab.rag.ingest import ingest_corpus_dirs
@@ -40,7 +41,9 @@ class Services:
         await self.store.close()
 
 
-async def build_services(settings: Settings) -> Services:
+async def build_services(
+    settings: Settings, *, mcp: McpClient | None = None
+) -> Services:
     """装配完整应用服务：模型、后端、检索器、知识库与图。"""
     settings.validate_runtime()
     chat = build_chat_model(settings)
@@ -73,7 +76,9 @@ async def build_services(settings: Settings) -> Services:
         )
     await retriever.rebuild()
 
-    nodes = make_nodes(chat, embeddings, store, memory, settings, retriever=retriever)
+    nodes = make_nodes(
+        chat, embeddings, store, memory, settings, retriever=retriever, mcp=mcp
+    )
     return Services(
         settings=settings,
         chat=chat,

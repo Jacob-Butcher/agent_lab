@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     embedding_api_key: str | None = None
     # 部分厂商（如硅基流动的 BGE）不接受 dimensions 参数，置 false
     embedding_send_dimensions: bool = True
+    # mock 模式逐字输出间隔（毫秒）；仅用于本地演示，默认 0 不拖慢测试
+    mock_stream_delay_ms: int = 0
 
     # 存储与会话：向量库位置、Redis 连接与历史消息上限
     postgres_dsn: str = "postgresql://agent:agent@db:5432/agentlab"
@@ -122,8 +124,18 @@ class Settings(BaseSettings):
     auth_service_client_id: str = "service-client"
     auth_service_client_secret: str = "service-secret"
     auth_service_scope: str = "tools:read"
-    # 出站诊断探测的 MCP Gateway 地址
+    # MCP 工具客户端：复用 TOOL_GATEWAY_URL
     tool_gateway_url: str = "http://127.0.0.1:8082/mcp"
+    mcp_timeout_seconds: float = 30.0
+    mcp_protocol_version: str = "2025-11-25"
+    mcp_client_name: str = "agentlab-python"
+    # 本地 Gateway 关闭鉴权时设为 false
+    mcp_send_auth: bool = True
+    # 问答时允许模型调用 MCP 工具；默认关闭，保持原有 RAG 行为
+    mcp_chat_enabled: bool = False
+    # 允许模型调用的工具名，逗号分隔；留空表示全部
+    mcp_chat_tools: str = ""
+    mcp_max_tool_rounds: int = 3
 
     @property
     def is_mock(self) -> bool:
@@ -153,6 +165,11 @@ class Settings(BaseSettings):
         return frozenset(scope for scope in scopes if scope)
 
     @property
+    def mcp_chat_tool_set(self) -> frozenset[str]:
+        tools = self.mcp_chat_tools.replace(",", " ").split()
+        return frozenset(tool for tool in tools if tool)
+
+    @property
     def resolved_embedding_base_url(self) -> str:
         return self.embedding_base_url or self.dashscope_base_url
 
@@ -166,6 +183,8 @@ class Settings(BaseSettings):
             raise ValueError("DASHSCOPE_API_KEY is required when MODEL_PROVIDER=dashscope")
         if self.embedding_dim <= 0:
             raise ValueError("EMBEDDING_DIM must be positive")
+        if not 0 <= self.mock_stream_delay_ms <= 1000:
+            raise ValueError("MOCK_STREAM_DELAY_MS must be between 0 and 1000")
         if self.embedding_base_url and not self.embedding_api_key:
             raise ValueError("EMBEDDING_API_KEY is required when EMBEDDING_BASE_URL is set")
         if self.max_history_messages <= 0:
@@ -218,6 +237,10 @@ class Settings(BaseSettings):
                 raise ValueError("AUTH_SESSION_TTL_SECONDS / AUTH_HTTP_TIMEOUT must be positive")
             if self.auth_jwks_cache_seconds <= 0:
                 raise ValueError("AUTH_JWKS_CACHE_SECONDS must be positive")
+        if self.mcp_timeout_seconds <= 0:
+            raise ValueError("MCP_TIMEOUT_SECONDS must be positive")
+        if not 1 <= self.mcp_max_tool_rounds <= 10:
+            raise ValueError("MCP_MAX_TOOL_ROUNDS must be between 1 and 10")
 
 
 @lru_cache

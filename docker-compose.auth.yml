@@ -62,6 +62,7 @@ services:
     environment:
       # 认证联调默认走 mock + 内存，不依赖 db/redis
       MODEL_PROVIDER: ${MODEL_PROVIDER:-mock}
+      MOCK_STREAM_DELAY_MS: ${MOCK_STREAM_DELAY_MS:-15}
       MEMORY_BACKEND: memory
       STORE_BACKEND: memory
       INGEST_ON_STARTUP: "false"
@@ -80,6 +81,13 @@ services:
       AUTH_SERVICE_CLIENT_SECRET: ${AUTH_SERVICE_CLIENT_SECRET:-service-secret}
       AUTH_SERVICE_SCOPE: ${AUTH_SERVICE_SCOPE:-tools:read}
       TOOL_GATEWAY_URL: http://tool-gateway:8082/mcp
+      MCP_TIMEOUT_SECONDS: ${MCP_TIMEOUT_SECONDS:-30}
+      MCP_PROTOCOL_VERSION: ${MCP_PROTOCOL_VERSION:-2025-11-25}
+      MCP_CLIENT_NAME: ${MCP_CLIENT_NAME:-agentlab-python}
+      MCP_SEND_AUTH: ${MCP_SEND_AUTH:-true}
+      MCP_CHAT_ENABLED: ${MCP_CHAT_ENABLED:-true}
+      MCP_CHAT_TOOLS: ${MCP_CHAT_TOOLS:-}
+      MCP_MAX_TOOL_ROUNDS: ${MCP_MAX_TOOL_ROUNDS:-3}
     ports:
       - "8081:8080"
     volumes:
