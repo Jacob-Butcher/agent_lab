@@ -63,6 +63,19 @@ token 获取复用 `AuthService.outbound_token(principal)`，失败返回 502，
 | `MCP_CHAT_ENABLED` | `false` |
 | `MCP_CHAT_TOOLS` | 空（全部） |
 | `MCP_MAX_TOOL_ROUNDS` | `3` |
+| `MCP_TOOLS_CACHE_TTL_SECONDS` | `60` |
+
+## 7. tools/list 缓存
+
+- 服务端返回 `ttlMs` 时按该值缓存；`ttlMs=0` 表示不缓存。
+- 服务端未返回 `ttlMs` 时使用 `MCP_TOOLS_CACHE_TTL_SECONDS`；0 表示不缓存。
+- `cacheScope=public` 按 Gateway URL 共享；`private` 或缺失时按 token 哈希隔离。
+- session 失效重建时清空全部工具缓存。
+- `classify` 与 `respond` 共用同一 `McpClient` 缓存，同一次问答最多一次 `tools/list`。
+- 当前 Java Gateway 使用 legacy schema，不返回 `ttlMs`/`cacheScope`，因此实际使用兜底 TTL；
+  后续可迁移 modern schema 或增加 list_changed 监听。
+
+## 8. 问答工具调用
 
 ## 7. 问答工具调用
 

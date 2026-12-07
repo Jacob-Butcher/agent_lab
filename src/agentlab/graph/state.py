@@ -16,3 +16,5 @@ class AgentState(TypedDict, total=False):
     error: str | None
     # 调用 MCP 工具时透传的 access token；为空时由 Gateway 决定是否放行
     mcp_token: str
+    # classify 节点输出的意图：chit_chat / kb_question / tool_use / clarify / out_of_scope
+    intent: str

@@ -65,6 +65,7 @@ def create_app(
         timeout=settings.mcp_timeout_seconds,
         protocol_version=settings.mcp_protocol_version,
         client_name=settings.mcp_client_name,
+        tools_cache_ttl_seconds=settings.mcp_tools_cache_ttl_seconds,
     )
     app.state.settings = settings
     app.state.services = services

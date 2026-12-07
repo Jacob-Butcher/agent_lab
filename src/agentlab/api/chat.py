@@ -121,6 +121,13 @@ def create_router() -> APIRouter:
                                             yield _sse("token", {"text": text})
                                 elif mode == "updates":
                                     for node, update in payload.items():
+                                        if node == "classify":
+                                            intent = update.get("intent")
+                                            if intent:
+                                                span = trace.get_current_span()
+                                                if span.is_recording():
+                                                    span.set_attribute("chat.intent", intent)
+                                                yield _sse("intent", {"intent": intent})
                                         if node == "retrieve":
                                             citations = update.get("citations", [])
                                             for citation in citations:

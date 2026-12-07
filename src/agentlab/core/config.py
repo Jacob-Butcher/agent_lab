@@ -129,6 +129,8 @@ class Settings(BaseSettings):
     mcp_timeout_seconds: float = 30.0
     mcp_protocol_version: str = "2025-11-25"
     mcp_client_name: str = "agentlab-python"
+    # 服务端没有返回 ttlMs 时的 tools/list 缓存时间；0 表示不缓存
+    mcp_tools_cache_ttl_seconds: float = 60.0
     # 本地 Gateway 关闭鉴权时设为 false
     mcp_send_auth: bool = True
     # 问答时允许模型调用 MCP 工具；默认关闭，保持原有 RAG 行为
@@ -136,6 +138,10 @@ class Settings(BaseSettings):
     # 允许模型调用的工具名，逗号分隔；留空表示全部
     mcp_chat_tools: str = ""
     mcp_max_tool_rounds: int = 3
+    # 意图识别：classify 节点把问题分流到闲聊 / 知识库 / 工具 / 澄清 / 越界
+    intent_routing_enabled: bool = False
+    intent_confidence_threshold: float = 0.6
+    intent_classify_timeout_seconds: float = 3.0
 
     @property
     def is_mock(self) -> bool:
@@ -239,8 +245,14 @@ class Settings(BaseSettings):
                 raise ValueError("AUTH_JWKS_CACHE_SECONDS must be positive")
         if self.mcp_timeout_seconds <= 0:
             raise ValueError("MCP_TIMEOUT_SECONDS must be positive")
+        if self.mcp_tools_cache_ttl_seconds < 0:
+            raise ValueError("MCP_TOOLS_CACHE_TTL_SECONDS must not be negative")
         if not 1 <= self.mcp_max_tool_rounds <= 10:
             raise ValueError("MCP_MAX_TOOL_ROUNDS must be between 1 and 10")
+        if not 0.0 <= self.intent_confidence_threshold <= 1.0:
+            raise ValueError("INTENT_CONFIDENCE_THRESHOLD must be between 0 and 1")
+        if self.intent_classify_timeout_seconds <= 0:
+            raise ValueError("INTENT_CLASSIFY_TIMEOUT_SECONDS must be positive")
 
 
 @lru_cache

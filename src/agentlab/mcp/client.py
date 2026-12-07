@@ -4,13 +4,23 @@
 """
 
 import asyncio
+import hashlib
 import json
 import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _ToolsCache:
+    tools: list[dict]
+    expires_at: float
 
 
 class McpError(Exception):
@@ -32,7 +42,9 @@ class McpClient:
         protocol_version: str = "2025-11-25",
         client_name: str = "agentlab-python",
         client_version: str = "0.1.0",
+        tools_cache_ttl_seconds: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        clock: Callable[[], float] | None = None,
     ):
         self._url = url
         self._timeout = timeout
@@ -40,19 +52,60 @@ class McpClient:
         self._client_name = client_name
         self._client_version = client_version
         self._transport = transport
+        self._tools_cache_ttl = max(0.0, tools_cache_ttl_seconds)
+        self._clock = clock or time.monotonic
+        self._tools_cache: dict[str, _ToolsCache] = {}
         self._session_id: str | None = None
         self._lock = asyncio.Lock()
         self._request_id = 0
 
-    async def list_tools(self, token: str = "") -> list[dict]:
+    async def list_tools(self, token: str = "", *, force: bool = False) -> list[dict]:
+        """返回工具列表；优先使用 ttlMs/cacheScope，缺失时用兜底 TTL。"""
+        token_key = _token_key(token)
+        if not force:
+            cached = self._cached_tools(token_key)
+            if cached is not None:
+                return list(cached)
+
         payload = {
             "jsonrpc": "2.0",
             "id": self._next_id(),
             "method": "tools/list",
         }
         result = await self._request_with_session(payload, token)
-        tools = result.get("tools") if isinstance(result, dict) else None
-        return tools if isinstance(tools, list) else []
+        if not isinstance(result, dict):
+            raise McpError("MCP tools/list response is invalid")
+        tools = result.get("tools")
+        if not isinstance(tools, list):
+            tools = []
+
+        ttl_ms = _as_int(result.get("ttlMs"))
+        scope = str(result.get("cacheScope") or "private").lower()
+        ttl_seconds = (
+            self._tools_cache_ttl if ttl_ms is None else max(0.0, ttl_ms / 1000)
+        )
+        cache_key = "public" if scope == "public" else token_key
+        if ttl_seconds > 0:
+            self._tools_cache[cache_key] = _ToolsCache(
+                tools=list(tools), expires_at=self._clock() + ttl_seconds
+            )
+        else:
+            # 服务端明确 ttlMs=0 或未配置兜底 TTL：不要继续使用旧缓存。
+            self._tools_cache.pop(cache_key, None)
+        return list(tools)
+
+    def _cached_tools(self, token_key: str) -> list[dict] | None:
+        now = self._clock()
+        for key in ("public", token_key):
+            entry = self._tools_cache.get(key)
+            if entry is not None and entry.expires_at > now:
+                return entry.tools
+        expired = [
+            key for key, entry in self._tools_cache.items() if entry.expires_at <= now
+        ]
+        for key in expired:
+            self._tools_cache.pop(key, None)
+        return None
 
     async def call_tool(self, token: str, name: str, arguments: dict[str, Any]) -> dict:
         payload = {
@@ -70,7 +123,8 @@ class McpClient:
             data, _ = await self._post(payload, token, session_id=self._session_id)
             return data
         except McpSessionExpired:
-            # session 可能因 Gateway 重启/超时失效；重建一次即可继续。
+            # session 可能因 Gateway 重启/超时失效；工具目录也可能变化，清缓存后重建。
+            self._tools_cache.clear()
             async with self._lock:
                 self._session_id = None
                 await self._initialize_locked(token)
@@ -190,6 +244,21 @@ def _decode_json(body: bytes) -> Any:
         return json.loads(body)
     except (ValueError, UnicodeDecodeError) as exc:
         raise McpError("MCP response is not valid JSON") from exc
+
+
+def _token_key(token: str) -> str:
+    if not token:
+        return "anonymous"
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+
+
+def _as_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _decode_sse(lines: list[str]) -> dict | None:
