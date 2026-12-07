@@ -412,6 +412,11 @@ def make_nodes(
                 answer = answer.strip() or "抱歉，本次未能生成有效回答，请稍后重试或联系人工客服。"
                 await memory.append(state["session_id"], state["query"], answer)
                 return {"answer": answer}
+            if settings.intent_routing_enabled and intent == INTENT_TOOL_USE:
+                # 工具意图不再回退本地 RAG，避免用无关知识库内容回答实时问题。
+                answer = "工具暂时不可用，请稍后再试。"
+                await memory.append(state["session_id"], state["query"], answer)
+                return {"answer": answer}
 
         parts: list[str] = []
         async for chunk in chat.astream(messages):

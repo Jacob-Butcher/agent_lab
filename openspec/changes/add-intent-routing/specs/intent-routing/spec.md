@@ -27,7 +27,7 @@
 
 ### Requirement: 图条件路由
 
-`kb_question` / `tool_use` SHALL 经过 `retrieve` 再回答；`chit_chat` / `clarify` / `out_of_scope` SHALL 跳过检索直接回答。关闭意图识别时 SHALL 保持 `normalize → retrieve → respond`。
+`kb_question` SHALL 经过 `retrieve` 再回答；`tool_use` / `chit_chat` / `clarify` / `out_of_scope` SHALL 跳过检索直接回答。关闭意图识别时 SHALL 保持 `normalize → retrieve → respond`。
 
 #### Scenario: 闲聊跳过检索
 
@@ -36,7 +36,7 @@
 
 ### Requirement: 工具绑定边界
 
-只有 `tool_use` 意图 SHALL 把 MCP 工具绑定给模型；`kb_question` MUST NOT 绑定工具。工具不可用时 `tool_use` SHALL 回退纯 RAG，不得阻断聊天。
+只有 `tool_use` 意图 SHALL 把 MCP 工具绑定给模型；`kb_question` MUST NOT 绑定工具。工具不可用时 `tool_use` SHALL 返回可读的“工具暂时不可用”，MUST NOT 回退到本地 RAG 用无关资料回答。
 
 #### Scenario: 知识库问题不误调工具
 

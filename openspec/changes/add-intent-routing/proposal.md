@@ -15,8 +15,8 @@
   - 模型兜底：输出 JSON `{"intent","confidence"}`，超时/解析失败回退 `kb_question`；
   - 置信度低于阈值回退 `kb_question`。
 - LangGraph 条件边：
-  - `kb_question` / `tool_use` → `retrieve` → `respond`
-  - `chit_chat` / `clarify` / `out_of_scope` → `respond`（跳过检索）
+  - `kb_question` → `retrieve` → `respond`
+  - `tool_use` / `chit_chat` / `clarify` / `out_of_scope` → `respond`（跳过检索）
 - 工具绑定收紧：只有 `tool_use` 才绑定 MCP 工具；`kb_question` 保持纯 RAG。
 - 闲聊使用独立提示词；澄清/越界返回固定文案。
 - `/api/chat` 增加 `intent` SSE 事件，并写入 span 属性 `chat.intent`。

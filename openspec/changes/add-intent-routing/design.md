@@ -6,7 +6,7 @@
 |---|---|---|
 | `chit_chat` | 问候、感谢、闲聊 | `respond`，跳过检索 |
 | `kb_question` | Java/JVM/Spring/并发/性能知识库问题 | `retrieve → respond` |
-| `tool_use` | 需要 MCP 工具获取实时/外部信息 | `retrieve → respond`，优先工具 |
+| `tool_use` | 需要 MCP 工具获取实时/外部信息 | `respond`，只走工具，不回退 RAG |
 | `clarify` | 问题过短/模糊，缺少关键信息 | `respond`，固定澄清文案 |
 | `out_of_scope` | 明显不属于 Java 技术问答且不需要工具 | `respond`，固定边界文案 |
 
@@ -39,8 +39,8 @@
 
 ```text
 START → normalize → classify
-                       ├─ kb_question / tool_use → retrieve → respond
-                       └─ chit_chat / clarify / out_of_scope → respond
+                       ├─ kb_question → retrieve → respond
+                       └─ chit_chat / tool_use / clarify / out_of_scope → respond
 respond → END
 ```
 
@@ -55,7 +55,7 @@ START → normalize → retrieve → respond → END
 - `chit_chat`：专用提示词，不带知识库上下文、不绑定工具。
 - `clarify` / `out_of_scope`：固定文案，不调用模型。
 - `kb_question`：原 RAG 提示词与上下文；即使 MCP 开启也不绑定工具。
-- `tool_use`：RAG 上下文 + MCP 工具；工具不可用时回退纯 RAG。
+- `tool_use`：不检索，只绑定 MCP 工具；工具不可用时返回“工具暂时不可用”，不会用无关知识库内容回答实时问题。
 
 ## 5. 可观测性
 
