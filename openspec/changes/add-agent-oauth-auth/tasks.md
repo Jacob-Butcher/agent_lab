@@ -21,6 +21,8 @@
 - [x] 3.2 增加 `/auth/login`、`/callback`、`/auth/logout`、`/auth/me`
 - [x] 3.3 `require_admin_services` 在认证开启时改用管理员角色，关闭时保留 `ADMIN_TOKEN`
 - [x] 3.4 增加管理员 `/api/auth/diagnostics`，用出站 token 探测 MCP Gateway
+- [x] 3.5 未登录 `/` 重定向 `/login`，登录后回问答页
+- [x] 3.6 退出登录同时清 token-service 会话，回到 `/login`
 
 ## 4. 前端
 

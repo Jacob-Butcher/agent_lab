@@ -232,7 +232,7 @@ MODEL_PROVIDER=mock MEMORY_BACKEND=memory STORE_BACKEND=memory \
   uv run uvicorn agentlab.app.main:app --port 8080
 ```
 
-浏览器打开 `http://localhost:8080`，点「登录」会跳转 token-service 表单登录（默认 `demo/demo`），回调后建立 HttpOnly 会话。管理页同样走该登录态，`demo` 用户拥有 `SUPPORT` 角色。
+浏览器打开 `http://localhost:8080`，未登录会先进入 `/login` 登录页；点「登录」跳转 token-service 表单登录（默认 `demo/demo`），回调后建立 HttpOnly 会话并回到问答页。退出登录会同时退出 token-service，并回到 `/login`。管理页同样走该登录态，`demo` 用户拥有 `SUPPORT` 角色。
 
 | 路径 | 要求 |
 |---|---|
@@ -263,7 +263,7 @@ curl -s http://localhost:8080/api/auth/diagnostics --cookie 'agentlab_session=<�
 
 管理员访问时优先透传自己的 token，因此下游 Gateway 看到的也是同一个用户身份。
 
-> 说明：会话保存在进程内存，多副本需粘性会话或改用 Redis；access token 15 分钟过期，服务端用 refresh token 自动续期。生产必须使用 HTTPS 并设置 `AUTH_COOKIE_SECURE=true`，同时替换 token-service 的 demo 凭据。
+> 说明：会话保存在进程内存，多副本需粘性会话或改用 Redis；access token 15 分钟过期，服务端用 refresh token 自动续期。生产必须使用 HTTPS 并设置 `AUTH_COOKIE_SECURE=true`，同时替换 token-service 的 demo 凭据。退出登录会同时跳转 token-service `GET /logout` 清除其 `JSESSIONID`；token-service 的 `AUTH_LOGOUT_REDIRECT_URI` 建议设为 Python 应用首页，退出后自动回来。
 
 ### Docker 联调（Python + token-service + gateway）
 

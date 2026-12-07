@@ -91,6 +91,26 @@ async def _client(app):
     )
 
 
+async def test_root_redirects_anonymous_to_login(app):
+    async with await _client(app) as client:
+        root = await client.get("/")
+        login = await client.get("/login")
+    assert root.status_code == 302
+    assert root.headers["location"] == "/login"
+    assert login.status_code == 200
+    assert "统一认证登录" in login.text
+
+
+async def test_root_serves_demo_after_login(app):
+    async with await _client(app) as client:
+        root = await client.get("/", headers={"Authorization": "Bearer admin"})
+        login = await client.get("/login", headers={"Authorization": "Bearer admin"})
+    assert root.status_code == 200
+    assert "Java 专家" in root.text
+    assert login.status_code == 302
+    assert login.headers["location"] == "/"
+
+
 async def test_chat_requires_authentication(app):
     async with await _client(app) as client:
         response = await client.post(
@@ -159,6 +179,14 @@ async def test_callback_sets_http_only_cookie(app):
     assert "samesite=lax" in cookie
 
 
+async def test_logout_also_leaves_authorization_server(app):
+    async with await _client(app) as client:
+        response = await client.get("/auth/logout")
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://issuer.test/logout"
+    assert "agentlab_session=" in response.headers["set-cookie"]
+
+
 async def test_diagnostics_is_admin_only(app):
     async with await _client(app) as client:
         forbidden = await client.get(
@@ -179,9 +207,15 @@ async def test_disabled_auth_reports_disabled_and_stays_open():
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         me = await client.get("/auth/me")
+        root = await client.get("/")
+        login = await client.get("/login")
         chat = await client.post(
             "/api/chat", json={"session_id": "session-1234", "message": "hi"}
         )
     assert me.status_code == 200
     assert me.json() == {"enabled": False}
+    assert root.status_code == 200
+    assert "Java 专家" in root.text
+    assert login.status_code == 302
+    assert login.headers["location"] == "/"
     assert chat.status_code in (200, 503)

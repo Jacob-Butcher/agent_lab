@@ -58,7 +58,12 @@ def create_security_router() -> APIRouter:
     async def logout(request: Request):
         auth = _auth(request)
         auth.logout(request.cookies.get(auth.settings.auth_cookie_name))
-        response = RedirectResponse("/", status_code=302)
+        # 只清 Python 会话不够：token-service 的 JSESSIONID 仍是登录态，
+        # 下一次 /oauth2/authorize 会自动签发 code。这里一并退出授权服务器。
+        target = "/"
+        if auth.enabled:
+            target = f"{auth.settings.auth_issuer.rstrip('/')}/logout"
+        response = RedirectResponse(target, status_code=302)
         response.delete_cookie(auth.settings.auth_cookie_name, path="/")
         return response
 

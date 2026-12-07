@@ -47,6 +47,20 @@ Python Agent 作为 OAuth2 Resource Server，校验 token-service 签发的 JWT�
 - **WHEN** 会话 access token 临近过期且存在 refresh token
 - **THEN** 服务自动刷新并继续处理请求；刷新失败则删除会话并要求重新登录
 
+### Requirement: 登录落地页与完整退出
+
+`AUTH_ENABLED=true` 时，未认证访问 `/` SHALL 重定向到 `/login`；`/login` SHALL 提供登录入口；登录成功后 `/` SHALL 返回问答页；退出登录 SHALL 同时退出 token-service 并回到 `/login`。
+
+#### Scenario: 未登录访问首页
+
+- **WHEN** 浏览器访问 `GET /` 且没有有效会话
+- **THEN** 302 到 `/login`，登录页提供“统一认证登录”入口
+
+#### Scenario: 退出登录
+
+- **WHEN** 用户点击退出
+- **THEN** Python 会话被清除并跳转 token-service 退出，随后回到 `/login`，`/auth/me` 返回 401
+
 ### Requirement: 关闭兼容
 
 `AUTH_ENABLED=false` 时，认证中间件 SHALL 放行所有请求，管理接口 SHALL 继续使用 `ADMIN_TOKEN`，现有本地 mock 与部署行为 MUST 不变。
