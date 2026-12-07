@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from agentlab.api.chat import create_router
+from agentlab.api.chat_runs import ChatRunRegistry
 from agentlab.api.eval import create_eval_router
 from agentlab.api.kb import create_kb_router
 from agentlab.api.mcp import create_mcp_router
@@ -71,10 +72,12 @@ def create_app(
     app.state.services = services
     app.state.auth = auth_service
     app.state.mcp = mcp_client
+    chat_runs = ChatRunRegistry()
+    app.state.chat_runs = chat_runs
     app.add_middleware(AuthMiddleware, auth=auth_service)
     app.include_router(create_security_router())
     app.include_router(create_mcp_router())
-    app.include_router(create_router())
+    app.include_router(create_router(chat_runs))
     app.include_router(create_kb_router())
     app.include_router(create_eval_router())
     app.include_router(create_stats_router())

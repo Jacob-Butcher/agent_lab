@@ -405,6 +405,22 @@ MCP_MAX_TOOL_ROUNDS=3
 
 工具不可用、Gateway 401、模型不支持 tool calling 时会自动回退到纯 RAG，不影响聊天。工具调用使用的是当前用户 token；没有用户上下文时使用 service token。
 
+## 停止生成
+
+聊天生成过程中前端会显示“停止”按钮：
+
+- 请求体携带 `request_id`；
+- 点击停止调用 `POST /api/chat/cancel`，再 abort 当前 SSE；
+- 后端取消对应的 LangGraph/LLM 任务，释放会话锁；
+- 已输出的部分内容保留，并显示“已停止生成”；
+- 同一个 `session_id` 可以立即发送下一个问题，不必等上一条完整返回。
+
+注意：
+
+- 被停止的一轮默认不写入会话记忆；
+- 已经执行的有副作用 MCP 工具（如创建工单）不会回滚；
+- 生成中按 Enter 不会重复提交，需要使用停止按钮。
+
 ## 可观测性（OpenTelemetry）
 
 主应用启动时装配一个全局 `TracerProvider`。FastAPI 的内置埋点会自动产出 HTTP 请求 span，无需额外 instrumentation 包；`/api/chat` 的 SSE 兜底错误会把异常类型/摘要写入当前 span 并置为 ERROR。默认不配置任何 OTLP 地址时整条链路为 no-op，行为与接入前一致；`mock` 模式同样保持 no-op。
