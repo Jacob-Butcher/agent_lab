@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.llm import HashEmbeddings, MockChatModel
+from agentlab.core.memory import InMemorySessionMemory
 from agentlab.graph.build import build_graph
 from agentlab.graph.nodes import SYSTEM_PROMPT, make_nodes
-from agentlab.llm import HashEmbeddings, MockChatModel
-from agentlab.memory import InMemorySessionMemory
 from agentlab.rag.ingest import ingest_corpus
 from agentlab.rag.store import InMemoryChunkStore
 
@@ -82,7 +82,7 @@ async def test_normalize_loads_history(tmp_path: Path):
 
 
 async def test_make_nodes_uses_injected_retriever(tmp_path):
-    from agentlab.models import Chunk
+    from agentlab.core.models import Chunk
     from agentlab.rag.hybrid import HybridRetriever
 
     settings = Settings(_env_file=None, model_provider="mock", memory_backend="memory")
@@ -103,7 +103,7 @@ async def test_make_nodes_uses_injected_retriever(tmp_path):
 
 
 async def test_retrieve_node_expands_neighbor_pages():
-    from agentlab.models import Chunk
+    from agentlab.core.models import Chunk
     from agentlab.rag.hybrid import HybridRetriever
 
     settings = Settings(

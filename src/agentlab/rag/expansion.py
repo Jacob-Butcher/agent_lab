@@ -5,7 +5,7 @@ import logging
 import re
 from typing import Protocol
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 
 logger = logging.getLogger(__name__)
 

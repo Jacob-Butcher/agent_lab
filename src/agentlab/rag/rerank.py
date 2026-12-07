@@ -6,8 +6,8 @@ from typing import Protocol
 
 import httpx
 
-from agentlab.config import Settings
-from agentlab.models import Retrieved
+from agentlab.core.config import Settings
+from agentlab.core.models import Retrieved
 
 logger = logging.getLogger(__name__)
 

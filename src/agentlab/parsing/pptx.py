@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pptx import Presentation
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import (
     Block,
     ParsedDocument,

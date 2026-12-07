@@ -3,8 +3,8 @@ import math
 import pytest
 from langchain_core.messages import HumanMessage
 
-from agentlab.config import Settings
-from agentlab.llm import HashEmbeddings, MockChatModel, build_chat_model, build_embeddings
+from agentlab.core.config import Settings
+from agentlab.core.llm import HashEmbeddings, MockChatModel, build_chat_model, build_embeddings
 
 
 def test_hash_embeddings_are_deterministic_and_normalized():

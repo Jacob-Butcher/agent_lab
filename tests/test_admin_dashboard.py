@@ -1,8 +1,8 @@
 import httpx
 
-from agentlab.config import Settings
-from agentlab.main import create_app
-from agentlab.services import build_services
+from agentlab.app.main import create_app
+from agentlab.app.services import build_services
+from agentlab.core.config import Settings
 
 
 async def _make_app(tmp_path, admin_token="test-token"):

@@ -18,7 +18,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 
 logger = logging.getLogger(__name__)
 

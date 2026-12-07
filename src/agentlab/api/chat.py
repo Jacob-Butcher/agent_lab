@@ -10,8 +10,8 @@ from opentelemetry.trace import Status, StatusCode
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
+from agentlab.app.services import Services
 from agentlab.observability import langfuse_callback, observation, trace_attributes
-from agentlab.services import Services
 
 
 class ChatRequest(BaseModel):

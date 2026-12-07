@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from agentlab.api.auth import require_admin_services
+from agentlab.app.services import Services
 from agentlab.eval import storage
 from agentlab.eval.generate import evalseed_available, generate_candidates
 from agentlab.eval.jobs import EvalBusy
 from agentlab.eval.run import run_evaluation
-from agentlab.services import Services
 
 
 class GenerateRequest(BaseModel):

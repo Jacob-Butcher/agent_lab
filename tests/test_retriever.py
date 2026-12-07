@@ -1,5 +1,5 @@
-from agentlab.llm import HashEmbeddings
-from agentlab.models import Chunk
+from agentlab.core.llm import HashEmbeddings
+from agentlab.core.models import Chunk
 from agentlab.rag.retriever import retrieve
 from agentlab.rag.store import InMemoryChunkStore
 

@@ -1,7 +1,7 @@
 import fakeredis.aioredis
 import pytest
 
-from agentlab.memory import InMemorySessionMemory, RedisSessionMemory
+from agentlab.core.memory import InMemorySessionMemory, RedisSessionMemory
 
 
 @pytest.fixture

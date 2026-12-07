@@ -32,7 +32,7 @@
 
 ## Impact
 
-- **代码**:新增 `src/agentlab/observability/`;接入点:`main.py`、`mcp_server.py`、`api/chat.py`、`eval/judge.py`、`eval/answers.py`、`parsing/images.py`、`rag/rerank.py`(仅可选 httpx instrumentation)。
+- **代码**:新增 `src/agentlab/observability/`;接入点:`app/main.py`、`app/mcp_server.py`、`api/chat.py`、`eval/judge.py`、`eval/answers.py`、`parsing/images.py`、`rag/rerank.py`(仅可选 httpx instrumentation)。
 - **依赖**:`pyproject.toml` + `uv.lock` 新增 `langfuse`;可选新增 `opentelemetry-instrumentation-httpx`。
 - **配置**:`.env.example`、`docker-compose.yml`、`README.md`。
 - **外部系统**:Langfuse Cloud 免费层(或本地 langfuse-lite / 自托管);可选本地 Jaeger(OTLP/HTTP 4318)。

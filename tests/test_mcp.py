@@ -11,9 +11,9 @@ from fastmcp.utilities.asgi_transport import (
     run_asgi_lifespan,
 )
 
-from agentlab.config import Settings
-from agentlab.mcp_server import McpState, build_mcp, create_mcp_app
-from agentlab.services import build_services
+from agentlab.app.mcp_server import McpState, build_mcp, create_mcp_app
+from agentlab.app.services import build_services
+from agentlab.core.config import Settings
 
 DOC = """---
 doc_id: refund

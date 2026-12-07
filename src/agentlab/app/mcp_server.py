@@ -18,7 +18,9 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from agentlab.config import Settings, get_settings
+from agentlab.app.services import Services, build_services
+from agentlab.core.config import Settings, get_settings
+from agentlab.core.logging_setup import configure_logging
 from agentlab.eval.answers import answer_question
 from agentlab.kb import KbError
 from agentlab.observability import (
@@ -27,7 +29,6 @@ from agentlab.observability import (
     shutdown_observability,
     trace_attributes,
 )
-from agentlab.services import Services, build_services
 
 logger = logging.getLogger(__name__)
 
@@ -283,6 +284,7 @@ def create_mcp_app(
 ) -> FastAPI:
     """构建 MCP FastAPI 应用；可注入 settings/services 便于测试。"""
     settings = settings or get_settings()
+    configure_logging(settings)
     state = McpState(settings, services)
     mcp = build_mcp(settings, state)
     mcp_app = mcp.http_app(path="/mcp")

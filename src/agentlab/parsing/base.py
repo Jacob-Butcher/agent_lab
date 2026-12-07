@@ -10,7 +10,7 @@ from typing import Literal
 
 import filetype
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 
 FORMAT_EXTENSIONS = {
     ".txt": "txt",

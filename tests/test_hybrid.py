@@ -1,6 +1,6 @@
-from agentlab.config import Settings
-from agentlab.llm import HashEmbeddings
-from agentlab.models import Chunk
+from agentlab.core.config import Settings
+from agentlab.core.llm import HashEmbeddings
+from agentlab.core.models import Chunk
 from agentlab.rag.hybrid import HybridRetriever, tokenize
 from agentlab.rag.store import InMemoryChunkStore
 
@@ -188,7 +188,7 @@ class FixedDenseStore(InMemoryChunkStore):
 
 
 async def test_both_routes_outrank_single_route():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     store = FixedDenseStore(
         [
@@ -216,7 +216,7 @@ async def test_both_routes_outrank_single_route():
 
 
 async def test_adjacent_primary_pages_are_not_duplicated_as_neighbors():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", index, "D", f"幻灯片 {index + 1}", f"第 {index + 1} 页内容")
@@ -253,7 +253,7 @@ async def test_adjacent_primary_pages_are_not_duplicated_as_neighbors():
 
 
 async def test_unrelated_neighbor_page_is_gated_out():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1", "完全无关的封面设计"),
@@ -276,7 +276,7 @@ async def test_unrelated_neighbor_page_is_gated_out():
 
 
 async def test_noise_filter_does_not_match_technical_titles():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1 / Reference Types", "ThreadLocal 引用"),
@@ -300,7 +300,7 @@ async def test_noise_filter_does_not_match_technical_titles():
 
 
 async def test_zero_min_overlap_disables_lexical_gate():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1", "完全无关内容"),
@@ -323,7 +323,7 @@ async def test_zero_min_overlap_disables_lexical_gate():
 
 
 async def test_noise_page_is_gated_out():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1 / 目录：", "ThreadLocal 目录"),
@@ -344,7 +344,7 @@ async def test_noise_page_is_gated_out():
 
 
 async def test_neighbor_page_chunks_are_merged_without_overlap():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     marker = "这是切块重叠产生的重复文本" * 3
     chunks = [
@@ -370,7 +370,7 @@ async def test_neighbor_page_chunks_are_merged_without_overlap():
 
 
 async def test_neighbor_expansion_adds_adjacent_pages():
-    from agentlab.models import Retrieved
+    from agentlab.core.models import Retrieved
 
     chunks = [
         Chunk("d", 0, "D", "幻灯片 1", "第 1 页内容"),

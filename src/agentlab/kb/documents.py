@@ -13,7 +13,8 @@ from pathlib import Path
 import frontmatter
 from langchain_core.embeddings import Embeddings
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.models import Chunk
 from agentlab.kb.errors import (
     DOC_ID_HINT,
     DOC_ID_PATTERN,
@@ -22,7 +23,6 @@ from agentlab.kb.errors import (
     normalize_doc_id,
 )
 from agentlab.kb.files import KbFiles
-from agentlab.models import Chunk
 from agentlab.parsing import ParseError, parse_document
 from agentlab.parsing.assemble import assemble
 from agentlab.parsing.base import sha256_bytes

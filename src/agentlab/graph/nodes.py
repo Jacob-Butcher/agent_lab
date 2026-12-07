@@ -7,8 +7,8 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from agentlab.config import Settings
-from agentlab.memory import SessionMemory
+from agentlab.core.config import Settings
+from agentlab.core.memory import SessionMemory
 from agentlab.rag.retriever import QueryRetriever, retrieve
 from agentlab.rag.store import ChunkStore
 

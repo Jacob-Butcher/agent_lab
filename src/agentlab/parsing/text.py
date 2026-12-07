@@ -5,7 +5,7 @@ from pathlib import Path
 
 from charset_normalizer import from_bytes
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import Block, ParsedDocument, ParseError, clean_text
 
 logger = logging.getLogger(__name__)

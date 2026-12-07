@@ -18,16 +18,16 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.util._once import Once
 
 import agentlab.api.chat as chat_module
+import agentlab.app.mcp_server as mcp_module
 import agentlab.eval.judge as judge_module
 import agentlab.eval.run as run_module
-import agentlab.mcp_server as mcp_module
 import agentlab.observability as obs
-from agentlab.config import Settings
-from agentlab.main import create_app
-from agentlab.mcp_server import McpState, build_mcp
-from agentlab.models import Retrieved
+from agentlab.app.main import create_app
+from agentlab.app.mcp_server import McpState, build_mcp
+from agentlab.app.services import build_services
+from agentlab.core.config import Settings
+from agentlab.core.models import Retrieved
 from agentlab.rag.retriever import RetrievalResult
-from agentlab.services import build_services
 
 
 def _settings(**kwargs) -> Settings:
@@ -340,7 +340,7 @@ async def test_fallback_judge_wraps_judge_calls(monkeypatch):
     trace_attributes, observation = _recording_helpers(record)
     monkeypatch.setattr(judge_module, "trace_attributes", trace_attributes)
     monkeypatch.setattr(judge_module, "observation", observation)
-    monkeypatch.setattr("agentlab.llm.build_chat_model", lambda settings: _FakeChat())
+    monkeypatch.setattr("agentlab.core.llm.build_chat_model", lambda settings: _FakeChat())
 
     scores = await judge_module.fallback_judge(
         _settings(),

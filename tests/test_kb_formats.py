@@ -1,8 +1,8 @@
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.llm import HashEmbeddings
 from agentlab.kb import KbError, KBManager
-from agentlab.llm import HashEmbeddings
 from agentlab.rag.store import InMemoryChunkStore
 from tests.docgen import make_docx, make_pptx
 

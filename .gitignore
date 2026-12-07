@@ -8,3 +8,5 @@ __pycache__/
 .vscode/
 data/uploads/
 data/eval/
+.codegraph/
+.zcode/

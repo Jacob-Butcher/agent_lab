@@ -11,11 +11,11 @@ from pathlib import Path
 
 from langchain_core.embeddings import Embeddings
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.models import DocInfo
 from agentlab.kb.documents import DocumentService
 from agentlab.kb.errors import KbError
 from agentlab.kb.files import KbFiles
-from agentlab.models import DocInfo
 from agentlab.parsing.images import ImageOcr, build_ocr
 from agentlab.rag.retriever import IndexableRetriever, RetrievalResult, retrieve
 from agentlab.rag.store import ChunkStore

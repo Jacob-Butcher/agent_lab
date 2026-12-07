@@ -15,21 +15,21 @@
 
 | 路径 | 职责 |
 |---|---|
+| `src/agentlab/app/` | 入口与装配：HTTP/MCP 进程、`Services`、后端装配 |
+| `src/agentlab/core/` | 公共基础：配置、数据模型、LLM、会话记忆、日志 |
+| `src/agentlab/observability/` | OpenTelemetry / Langfuse 可观测性 |
 | `src/agentlab/api/` | FastAPI 路由：chat SSE、KB 管理、评测、总览统计 |
 | `src/agentlab/graph/` | LangGraph 节点与状态：normalize → retrieve → respond |
 | `src/agentlab/rag/` | 检索链路：embedding、pgvector/BM25、RRF、扩展、重排、入库切块 |
 | `src/agentlab/parsing/` | 多格式解析（pdf/docx/pptx/txt）与 OCR、资源抽取 |
 | `src/agentlab/kb/` | 知识库门面：文件层 / 文档写服务 / 门面 |
 | `src/agentlab/eval/` | 评测集存储、生成、任务、指标、评审与编排 |
-| `src/agentlab/bootstrap.py` / `services.py` | 运行时装配与依赖注入 |
-| `src/agentlab/mcp_server.py` | 独立 MCP 服务：知识库检索/问答/文档查询（只读） |
-| `src/agentlab/config.py` | 配置项与校验 |
 
 ## 本地开发（无 Docker、无外部服务）
 
 ```bash
 uv sync
-MODEL_PROVIDER=mock MEMORY_BACKEND=memory uv run uvicorn agentlab.main:app --reload --port 8080
+MODEL_PROVIDER=mock MEMORY_BACKEND=memory uv run uvicorn agentlab.app.main:app --reload --port 8080
 ```
 
 打开 http://localhost:8080 。mock 模式只验证链路，回答是模拟文本，检索质量不代表真实效果。
@@ -126,7 +126,7 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 
 ```bash
 MODEL_PROVIDER=mock MEMORY_BACKEND=memory ADMIN_TOKEN=dev-token \
-  uv run uvicorn agentlab.mcp_server:app --port 8082
+  uv run uvicorn agentlab.app.mcp_server:app --port 8082
 ```
 
 服务器（compose 已包含 `mcp` 服务，宿主机端口 8082）：
@@ -226,6 +226,7 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `RAG_TOP_K` / `RAG_SCORE_THRESHOLD` | 检索数量与相似度阈值 |
 | `RAG_CHUNK_SIZE_TOKENS` / `RAG_CHUNK_OVERLAP_TOKENS` | 切块大小与重叠（近似 token），默认 `512` / `80` |
 | `MAX_HISTORY_MESSAGES` | 传给模型的最近消息数 |
+| `LOG_LEVEL` | 应用日志级别：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`，默认 `INFO` |
 | `ADMIN_TOKEN` | 知识库管理页与 MCP 服务令牌，留空则禁用管理接口 / MCP（503） |
 | `MCP_TOOL_TIMEOUT_SECONDS` | MCP 单次工具调用超时（秒），默认 `180` |
 | `UPLOAD_DIR` | 上传文档目录（自带 compose 下须为 `data/uploads`） |

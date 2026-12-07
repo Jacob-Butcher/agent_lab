@@ -6,8 +6,8 @@
 
 from typing import Any
 
+from agentlab.core.models import Retrieved
 from agentlab.graph.nodes import SYSTEM_PROMPT
-from agentlab.models import Retrieved
 
 EMPTY_CONTEXT_PROMPT = "本次未检索到参考资料。请如实说明，不要编造。"
 

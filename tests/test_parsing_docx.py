@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParseError
 from agentlab.parsing.docx import parse_docx
 from tests.docgen import make_docx, make_empty_docx

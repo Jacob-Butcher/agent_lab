@@ -11,10 +11,11 @@ from agentlab.api.chat import create_router
 from agentlab.api.eval import create_eval_router
 from agentlab.api.kb import create_kb_router
 from agentlab.api.stats import create_stats_router
-from agentlab.config import Settings, get_settings
+from agentlab.app.services import Services, build_services
+from agentlab.core.config import Settings, get_settings
+from agentlab.core.logging_setup import configure_logging
 from agentlab.kb import KbError
 from agentlab.observability import setup_observability, shutdown_observability
-from agentlab.services import Services, build_services
 
 
 @asynccontextmanager
@@ -41,6 +42,7 @@ async def _kb_error_handler(request: Request, exc: KbError) -> JSONResponse:
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
     """构建 FastAPI 应用；可注入 settings/services 便于测试。"""
     settings = settings or get_settings()
+    configure_logging(settings)
     # 导出器由 agentlab.observability 统一装配；显式关闭 FastAPI 的
     # 环境变量自动配置，避免同一 provider 上重复注册 OTLP processor。
     app = FastAPI(
@@ -71,7 +73,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         )
 
     # 管理页路由必须先于 /admin 的 StaticFiles 挂载注册，否则会被静态目录接管。
-    admin_dir = Path(__file__).resolve().parents[2] / "static" / "admin"
+    admin_dir = Path(__file__).resolve().parents[3] / "static" / "admin"
     admin_page = admin_dir / "kb.html"
     if admin_page.is_file():
 

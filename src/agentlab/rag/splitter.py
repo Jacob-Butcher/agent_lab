@@ -15,7 +15,7 @@ from typing import Literal
 
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 
-from agentlab.models import Chunk
+from agentlab.core.models import Chunk
 
 DEFAULT_CHUNK_SIZE = 512
 DEFAULT_CHUNK_OVERLAP = 80

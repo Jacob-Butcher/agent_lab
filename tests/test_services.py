@@ -1,5 +1,5 @@
-from agentlab.config import Settings
-from agentlab.services import build_services
+from agentlab.app.services import build_services
+from agentlab.core.config import Settings
 
 UPLOAD = """---
 doc_id: uploaded-faq

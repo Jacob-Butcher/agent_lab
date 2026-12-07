@@ -1,9 +1,9 @@
 import frontmatter
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.llm import HashEmbeddings
 from agentlab.kb import KbError, KBManager
-from agentlab.llm import HashEmbeddings
 from agentlab.rag.ingest import ingest_corpus_dirs
 from agentlab.rag.store import InMemoryChunkStore
 
@@ -403,7 +403,7 @@ async def test_upload_refreshes_retriever_index(tmp_path):
 
 
 async def test_search_does_not_expand_neighbor_pages(tmp_path):
-    from agentlab.models import Chunk
+    from agentlab.core.models import Chunk
     from agentlab.rag.hybrid import HybridRetriever
 
     kb, store, _corpus, _uploads = _manager(tmp_path)

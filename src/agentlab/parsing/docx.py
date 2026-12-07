@@ -9,7 +9,7 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import (
     Block,
     ParsedDocument,

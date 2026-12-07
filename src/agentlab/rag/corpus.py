@@ -5,7 +5,7 @@ from pathlib import Path
 
 import frontmatter
 
-from agentlab.models import CorpusDoc
+from agentlab.core.models import CorpusDoc
 from agentlab.rag.splitter import (
     DEFAULT_CHUNK_OVERLAP,
     DEFAULT_CHUNK_SIZE,

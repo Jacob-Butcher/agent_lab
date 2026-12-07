@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from agentlab.config import Settings
-from agentlab.models import Retrieved
+from agentlab.core.config import Settings
+from agentlab.core.models import Retrieved
 from agentlab.rag.rerank import DashScopeReranker, build_reranker
 
 

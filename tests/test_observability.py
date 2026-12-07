@@ -7,7 +7,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 import agentlab.observability as obs
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 
 
 def _settings(**kwargs) -> Settings:

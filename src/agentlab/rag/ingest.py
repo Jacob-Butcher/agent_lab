@@ -5,7 +5,7 @@ from pathlib import Path
 
 from langchain_core.embeddings import Embeddings
 
-from agentlab.models import CorpusDoc
+from agentlab.core.models import CorpusDoc
 from agentlab.rag.corpus import load_corpus, load_corpus_dirs
 from agentlab.rag.splitter import DEFAULT_CHUNK_OVERLAP, DEFAULT_CHUNK_SIZE
 from agentlab.rag.store import ChunkStore

@@ -8,8 +8,8 @@ import jieba
 from langchain_core.embeddings import Embeddings
 from rank_bm25 import BM25Okapi
 
-from agentlab.config import Settings
-from agentlab.models import Chunk, Retrieved
+from agentlab.core.config import Settings
+from agentlab.core.models import Chunk, Retrieved
 from agentlab.rag.expansion import QueryExpander
 from agentlab.rag.pages import page_from_heading
 from agentlab.rag.rerank import Reranker

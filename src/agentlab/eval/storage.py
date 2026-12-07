@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 
 PAGE_HEADING = re.compile(
     r"^##\s*(?:第\s*(\d+)\s*页|幻灯片\s*(\d+))\s*$", re.MULTILINE

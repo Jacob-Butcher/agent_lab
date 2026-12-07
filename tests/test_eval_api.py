@@ -2,9 +2,9 @@ import asyncio
 
 import httpx
 
-from agentlab.config import Settings
-from agentlab.main import create_app
-from agentlab.services import build_services
+from agentlab.app.main import create_app
+from agentlab.app.services import build_services
+from agentlab.core.config import Settings
 
 HEADERS = {"X-Admin-Token": "test-token"}
 

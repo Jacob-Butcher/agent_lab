@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParseError
 from agentlab.parsing.pdf import parse_pdf
 from tests.docgen import make_pdf

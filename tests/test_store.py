@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.models import Chunk
+from agentlab.core.models import Chunk
 from agentlab.rag.store import InMemoryChunkStore, parse_vector_dim
 
 

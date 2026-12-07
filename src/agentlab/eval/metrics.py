@@ -3,7 +3,7 @@
 import math
 from typing import Any
 
-from agentlab.models import Retrieved
+from agentlab.core.models import Retrieved
 from agentlab.rag.pages import page_from_heading
 
 NEGATIVE_TYPES = {"negative", "distractor"}

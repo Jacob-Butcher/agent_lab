@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from agentlab.llm import HashEmbeddings
+from agentlab.core.llm import HashEmbeddings
 from agentlab.rag.corpus import load_corpus_dirs, load_doc
 from agentlab.rag.ingest import ingest_corpus
 from agentlab.rag.store import InMemoryChunkStore

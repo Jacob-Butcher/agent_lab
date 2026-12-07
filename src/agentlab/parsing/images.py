@@ -9,7 +9,7 @@ from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 from PIL import Image, ImageOps
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import sha256_bytes
 
 logger = logging.getLogger(__name__)

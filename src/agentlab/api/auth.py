@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import HTTPException, Request
 
-from agentlab.services import Services
+from agentlab.app.services import Services
 
 
 def require_admin_services(request: Request) -> Services:

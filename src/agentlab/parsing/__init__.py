@@ -1,6 +1,6 @@
 """多格式文档解析包：按扩展名分派 pdf/docx/pptx/txt 解析器并结合魔数校验格式。"""
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParsedDocument, ParseError, detect_format
 from agentlab.parsing.docx import parse_docx
 from agentlab.parsing.pdf import parse_pdf

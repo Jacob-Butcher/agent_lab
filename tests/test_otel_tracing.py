@@ -13,16 +13,16 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.util._once import Once
 
-import agentlab.main as main_module
-import agentlab.mcp_server as mcp_module
-from agentlab.config import Settings
-from agentlab.mcp_server import McpState, build_mcp
+import agentlab.app.main as main_module
+import agentlab.app.mcp_server as mcp_module
+from agentlab.app.mcp_server import McpState, build_mcp
+from agentlab.app.services import Services, build_services
+from agentlab.core.config import Settings
 from agentlab.observability import (
     reset_observability,
     setup_observability,
     shutdown_observability,
 )
-from agentlab.services import Services, build_services
 
 
 def _otel_settings() -> Settings:

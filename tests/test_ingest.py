@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from agentlab.llm import HashEmbeddings
+from agentlab.core.llm import HashEmbeddings
 from agentlab.rag.ingest import ingest_corpus, ingest_corpus_dirs
 from agentlab.rag.store import InMemoryChunkStore
 

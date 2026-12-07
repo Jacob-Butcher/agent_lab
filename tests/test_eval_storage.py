@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.eval import storage
 
 

@@ -7,7 +7,7 @@ from typing import Protocol
 
 from redis.asyncio import Redis
 
-from agentlab.models import Message
+from agentlab.core.models import Message
 
 
 class SessionMemory(Protocol):

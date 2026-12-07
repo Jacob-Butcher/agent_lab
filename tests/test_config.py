@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 
 
 def _settings(**kwargs):

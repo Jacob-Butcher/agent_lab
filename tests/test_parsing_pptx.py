@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParseError
 from agentlab.parsing.pptx import parse_pptx
 from tests.docgen import make_empty_pptx, make_pptx

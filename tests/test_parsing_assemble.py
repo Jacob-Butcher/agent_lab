@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing import assemble as assemble_module
 from agentlab.parsing.assemble import assemble
 from agentlab.parsing.base import Block, ParsedDocument, ParseError

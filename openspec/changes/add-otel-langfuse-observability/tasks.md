@@ -16,12 +16,12 @@
 
 ## 3. FastAPI 主应用接入
 
-- [x] 3.1 `main.py` 的 lifespan 在构建 services 之前调用 `setup_observability`,finally 中调用 `shutdown_observability`;用内存 exporter 断言 `GET /health` 产生带 `http.route`、`http.response.status_code` 的 SERVER span
+- [x] 3.1 `app/main.py` 的 lifespan 在构建 services 之前调用 `setup_observability`,finally 中调用 `shutdown_observability`;用内存 exporter 断言 `GET /health` 产生带 `http.route`、`http.response.status_code` 的 SERVER span
 - [x] 3.2 `api/chat.py` 的 SSE `error` 分支把异常类型写入当前 span 属性并将状态置为 ERROR(SSE 事件形状不变);用测试强制图执行抛错,断言该请求 SERVER span 状态为 ERROR 且含异常类型属性
 
 ## 4. MCP 进程接入
 
-- [x] 4.1 `mcp_server.py` 的 lifespan 早期装配、finally 关闭观测;用 `FastMCP Client` 调用 `tools/call`,断言导出 span 含 `mcp.method.name=tools/call`、`gen_ai.operation.name=execute_tool` 与工具名
+- [x] 4.1 `app/mcp_server.py` 的 lifespan 早期装配、finally 关闭观测;用 `FastMCP Client` 调用 `tools/call`,断言导出 span 含 `mcp.method.name=tools/call`、`gen_ai.operation.name=execute_tool` 与工具名
 - [x] 4.2 验证跨进程上下文续接:客户端在 `params._meta.traceparent` 注入 trace 后调用工具,断言 MCP 侧 span 的 `trace_id` 与注入值一致
 
 ## 5. 导出配置、失败隔离与文档

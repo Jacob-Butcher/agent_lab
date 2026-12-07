@@ -8,7 +8,7 @@ import logging
 import warnings
 from typing import Any
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.eval.answers import message_text
 from agentlab.eval.metrics import finite
 from agentlab.observability import observation, trace_attributes
@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 async def fallback_judge(settings: Settings, samples: list[dict]) -> list[dict]:
     from langchain_core.messages import HumanMessage
 
+    from agentlab.core.llm import build_chat_model
     from agentlab.eval.generate import _parse_json_object
-    from agentlab.llm import build_chat_model
 
     def _clamp(value: Any) -> float:
         number = finite(value)
@@ -76,7 +76,7 @@ async def ragas_scores(settings: Settings, samples: list[dict]) -> list[dict]:
             ResponseRelevancy,
         )
 
-        from agentlab.llm import build_chat_model, build_embeddings
+        from agentlab.core.llm import build_chat_model, build_embeddings
 
         dataset = EvaluationDataset(
             samples=[

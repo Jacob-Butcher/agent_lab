@@ -5,8 +5,8 @@ import asyncio
 from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 
-from agentlab.config import Settings
-from agentlab.memory import InMemorySessionMemory, RedisSessionMemory, SessionMemory
+from agentlab.core.config import Settings
+from agentlab.core.memory import InMemorySessionMemory, RedisSessionMemory, SessionMemory
 from agentlab.rag.store import ChunkStore, InMemoryChunkStore, PGChunkStore
 
 

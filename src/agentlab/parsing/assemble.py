@@ -5,7 +5,7 @@ import logging
 from dataclasses import dataclass
 from time import monotonic
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.parsing.base import ParsedDocument, ParseError, clean_text
 from agentlab.parsing.images import ImageOcr, image_digest, prepare_image
 

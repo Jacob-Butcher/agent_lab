@@ -1,6 +1,6 @@
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
 from agentlab.eval import generate as generate_module
 from agentlab.eval import storage
 from agentlab.eval.generate import DashScopeJudge, EvalUnavailable, _parse_json_object

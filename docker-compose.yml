@@ -41,7 +41,7 @@ services:
   # 独立 MCP 进程：只读知识库，供 Claude Code / Cursor 等客户端接入。
   mcp:
     build: .
-    command: ["uvicorn", "agentlab.mcp_server:app", "--host", "0.0.0.0", "--port", "8082"]
+    command: ["uvicorn", "agentlab.app.mcp_server:app", "--host", "0.0.0.0", "--port", "8082"]
     env_file: .env
     environment:
       # 只读进程不参与入库：避免与 app 并发 ingest，也无需 Redis 会话。

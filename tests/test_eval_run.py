@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from agentlab.config import Settings
+from agentlab.core.config import Settings
+from agentlab.core.models import Retrieved
 from agentlab.eval.run import run_evaluation
-from agentlab.models import Retrieved
 from agentlab.rag.retriever import RetrievalResult
 
 

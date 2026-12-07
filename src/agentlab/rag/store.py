@@ -3,7 +3,7 @@
 import math
 from typing import Protocol
 
-from agentlab.models import Chunk, DocInfo, Retrieved
+from agentlab.core.models import Chunk, DocInfo, Retrieved
 from agentlab.rag.corpus import sha256_text
 
 
