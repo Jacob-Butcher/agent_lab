@@ -97,9 +97,60 @@ class Settings(BaseSettings):
     max_message_chars: int = 2000
     log_level: str = "INFO"
 
+    # 认证：接入 token-service 的 JWT 校验与 OAuth 登录；默认关闭以保持本地 mock 可用
+    auth_enabled: bool = False
+    auth_issuer: str = "http://localhost:9000"
+    # 留空时由 issuer 推导 /oauth2/jwks、/oauth2/token、/oauth2/authorize
+    auth_jwks_uri: str = ""
+    auth_token_uri: str = ""
+    auth_authorize_uri: str = ""
+    auth_audience: str = "agentlab-mcp"
+    # public client，走 Authorization Code + PKCE，不持有 client_secret
+    auth_client_id: str = "mcp-client"
+    auth_redirect_uri: str = "http://localhost:8080/callback"
+    auth_scopes: str = "openid profile tools:read tickets:write"
+    # 管理接口所需角色；登录后缺失则 403
+    auth_admin_roles: str = "SUPPORT"
+    # 聊天的额外 scope 要求；留空表示登录即可
+    auth_chat_scopes: str = ""
+    auth_cookie_name: str = "agentlab_session"
+    auth_cookie_secure: bool = False
+    auth_session_ttl_seconds: int = 7 * 24 * 3600
+    auth_http_timeout_seconds: float = 10.0
+    auth_jwks_cache_seconds: int = 300
+    # 出站服务身份：client_credentials
+    auth_service_client_id: str = "service-client"
+    auth_service_client_secret: str = "service-secret"
+    auth_service_scope: str = "tools:read"
+    # 出站诊断探测的 MCP Gateway 地址
+    tool_gateway_url: str = "http://127.0.0.1:8082/mcp"
+
     @property
     def is_mock(self) -> bool:
         return self.model_provider == "mock"
+
+    @property
+    def resolved_auth_jwks_uri(self) -> str:
+        return self.auth_jwks_uri or f"{self.auth_issuer.rstrip('/')}/oauth2/jwks"
+
+    @property
+    def resolved_auth_token_uri(self) -> str:
+        return self.auth_token_uri or f"{self.auth_issuer.rstrip('/')}/oauth2/token"
+
+    @property
+    def resolved_auth_authorize_uri(self) -> str:
+        return self.auth_authorize_uri or f"{self.auth_issuer.rstrip('/')}/oauth2/authorize"
+
+    @property
+    def auth_admin_role_set(self) -> frozenset[str]:
+        return frozenset(
+            role.strip().upper() for role in self.auth_admin_roles.split(",") if role.strip()
+        )
+
+    @property
+    def auth_chat_scope_set(self) -> frozenset[str]:
+        scopes = self.auth_chat_scopes.replace(",", " ").split()
+        return frozenset(scope for scope in scopes if scope)
 
     @property
     def resolved_embedding_base_url(self) -> str:
@@ -151,6 +202,22 @@ class Settings(BaseSettings):
             raise ValueError("RAG_CHUNK_SIZE_TOKENS must be at least 64")
         if not 0 <= self.rag_chunk_overlap_tokens < self.rag_chunk_size_tokens:
             raise ValueError("RAG_CHUNK_OVERLAP_TOKENS must be between 0 and RAG_CHUNK_SIZE_TOKENS")
+        if self.auth_enabled:
+            if not self.auth_issuer.startswith(("http://", "https://")):
+                raise ValueError("AUTH_ISSUER must be an http(s) URL")
+            if not self.auth_redirect_uri.startswith(("http://", "https://")):
+                raise ValueError("AUTH_REDIRECT_URI must be an http(s) URL")
+            if not self.auth_audience or not self.auth_client_id:
+                raise ValueError("AUTH_AUDIENCE / AUTH_CLIENT_ID are required when auth is enabled")
+            if not self.auth_service_client_id or not self.auth_service_client_secret:
+                raise ValueError(
+                    "AUTH_SERVICE_CLIENT_ID / AUTH_SERVICE_CLIENT_SECRET are required "
+                    "when auth is enabled"
+                )
+            if self.auth_session_ttl_seconds <= 0 or self.auth_http_timeout_seconds <= 0:
+                raise ValueError("AUTH_SESSION_TTL_SECONDS / AUTH_HTTP_TIMEOUT must be positive")
+            if self.auth_jwks_cache_seconds <= 0:
+                raise ValueError("AUTH_JWKS_CACHE_SECONDS must be positive")
 
 
 @lru_cache

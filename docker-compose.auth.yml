@@ -1,0 +1,91 @@
+# Python agent-lab + Java token-service + tool-gateway 的认证联调栈。
+#
+# 本地：
+#   docker compose -f docker-compose.auth.yml up -d --build
+#   open http://localhost:8081           # demo/demo
+#
+# 远程服务器（浏览器能访问的地址）：
+#   AUTH_PUBLIC_ORIGIN=http://192.168.1.10:9000 \
+#   APP_PUBLIC_ORIGIN=http://192.168.1.10:8081 \
+#   docker compose -f docker-compose.auth.yml up -d --build
+#
+# 说明：
+# - Java 构建上下文是同级目录 ../java-tool-gateway，请保持两个仓库相邻。
+# - 本栈使用 mock + memory，不需要 PostgreSQL/Redis；真实模型/RAG 请用主 compose。
+# - AUTH_PUBLIC_ORIGIN 是浏览器访问 token-service 的地址，必须与 JWT 的 iss 一致。
+# - 后端容器之间走服务名（token-service:9000 / tool-gateway:8082），不用 localhost。
+name: agentlab-auth
+
+services:
+  token-service:
+    build:
+      context: ../java-tool-gateway
+      dockerfile: token-service/Dockerfile
+    environment:
+      AUTH_ISSUER: ${AUTH_PUBLIC_ORIGIN:-http://localhost:9000}
+      AUTH_USER: ${AUTH_USER:-demo}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-demo}
+      AUTH_TENANT_ID: ${AUTH_TENANT_ID:-t1}
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE:-agentlab-mcp}
+      AUTH_MCP_CLIENT_ID: ${AUTH_MCP_CLIENT_ID:-mcp-client}
+      # 浏览器登录后回到 Python 应用；必须是浏览器可达地址
+      AUTH_MCP_REDIRECT_URIS: ${APP_PUBLIC_ORIGIN:-http://localhost:8081}/callback
+      AUTH_SERVICE_CLIENT_ID: ${AUTH_SERVICE_CLIENT_ID:-service-client}
+      AUTH_SERVICE_CLIENT_SECRET: ${AUTH_SERVICE_CLIENT_SECRET:-service-secret}
+    ports:
+      - "9000:9000"
+    restart: unless-stopped
+
+  tool-gateway:
+    build:
+      context: ../java-tool-gateway
+      dockerfile: tool-gateway/Dockerfile
+    environment:
+      GATEWAY_TOOLS_FILE: /app/tools.yaml
+      GATEWAY_ALLOWED_HOSTS: "127.0.0.1"
+      GATEWAY_ADMIN_TOKEN: ${GATEWAY_ADMIN_TOKEN:-dev-admin}
+      # issuer 是 JWT 里的字符串；JWKS 走容器网络
+      GATEWAY_TOKEN_ISSUER: ${AUTH_PUBLIC_ORIGIN:-http://localhost:9000}
+      GATEWAY_TOKEN_JWKS_URI: http://token-service:9000/oauth2/jwks
+      GATEWAY_TOKEN_AUDIENCE: ${AUTH_AUDIENCE:-agentlab-mcp}
+    ports:
+      - "8082:8082"
+    depends_on:
+      - token-service
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: .env
+    environment:
+      # 认证联调默认走 mock + 内存，不依赖 db/redis
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-mock}
+      MEMORY_BACKEND: memory
+      STORE_BACKEND: memory
+      INGEST_ON_STARTUP: "false"
+      AUTH_ENABLED: "true"
+      AUTH_ISSUER: ${AUTH_PUBLIC_ORIGIN:-http://localhost:9000}
+      AUTH_JWKS_URI: http://token-service:9000/oauth2/jwks
+      AUTH_TOKEN_URI: http://token-service:9000/oauth2/token
+      AUTH_AUTHORIZE_URI: ${AUTH_PUBLIC_ORIGIN:-http://localhost:9000}/oauth2/authorize
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE:-agentlab-mcp}
+      AUTH_CLIENT_ID: ${AUTH_MCP_CLIENT_ID:-mcp-client}
+      AUTH_REDIRECT_URI: ${APP_PUBLIC_ORIGIN:-http://localhost:8081}/callback
+      AUTH_SCOPES: ${AUTH_SCOPES:-openid profile tools:read tickets:write}
+      AUTH_ADMIN_ROLES: ${AUTH_ADMIN_ROLES:-SUPPORT}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_SERVICE_CLIENT_ID: ${AUTH_SERVICE_CLIENT_ID:-service-client}
+      AUTH_SERVICE_CLIENT_SECRET: ${AUTH_SERVICE_CLIENT_SECRET:-service-secret}
+      AUTH_SERVICE_SCOPE: ${AUTH_SERVICE_SCOPE:-tools:read}
+      TOOL_GATEWAY_URL: http://tool-gateway:8082/mcp
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./data/uploads:/app/data/uploads
+      - ./data/eval:/app/data/eval
+    depends_on:
+      - token-service
+      - tool-gateway
+    restart: unless-stopped

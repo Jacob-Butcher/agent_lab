@@ -139,6 +139,7 @@
 <div id="toast"></div>
 <script>
 const TOKEN_KEY = "kb_admin_token";
+let AUTH_MODE = false;
 let candidates = [];
 let lastReport = null;
 let editingSet = null;
@@ -169,7 +170,11 @@ async function api(path, options = {}) {
   const response = await fetch(path, Object.assign({}, options, { headers }));
   if (response.status === 401) {
     sessionStorage.removeItem(TOKEN_KEY);
-    promptToken("令牌无效，请重新输入");
+    if (AUTH_MODE) {
+      location.href = "/auth/login?next=" + encodeURIComponent(location.pathname);
+    } else {
+      promptToken("令牌无效，请重新输入");
+    }
     throw new Error("unauthorized");
   }
   const text = await response.text();
@@ -691,7 +696,26 @@ document.getElementById("delete-set-btn").onclick = deleteEditedSet;
 document.getElementById("run-btn").onclick = runEvaluation;
 document.getElementById("download-btn").onclick = downloadReport;
 document.getElementById("refresh-reports-btn").onclick = refreshReports;
-if (token()) refreshStatus(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+async function initAuth() {
+  try {
+    const response = await fetch("/auth/me", { credentials: "same-origin" });
+    if (response.status === 401) {
+      location.href = "/auth/login?next=" + encodeURIComponent(location.pathname);
+      return;
+    }
+    const data = await response.json();
+    if (!data.enabled) return;
+    AUTH_MODE = true;
+    const button = document.getElementById("token-btn");
+    if (button) button.style.display = "none";
+  } catch (_) { /* 保持 legacy 令牌模式 */ }
+}
+
+(async () => {
+  await initAuth();
+  if (AUTH_MODE) { refreshStatus(); return; }
+  if (token()) refreshStatus(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+})();
 </script>
 </body>
 </html>

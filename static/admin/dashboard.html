@@ -84,6 +84,7 @@
 <div id="toast"></div>
 <script>
 const TOKEN_KEY = "kb_admin_token";
+let AUTH_MODE = false;
 
 function token() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
 
@@ -130,8 +131,12 @@ async function api(path, options) {
   const headers = Object.assign({}, (options && options.headers) || {}, { "X-Admin-Token": token() });
   const response = await fetch(path, Object.assign({}, options || {}, { headers }));
   if (response.status === 401) {
-    // 不清除已有令牌，提示用户通过「设置 Token」按钮重新输入。
-    toast("令牌无效或已过期，请点击右上角「设置 Token」重新输入", true);
+    if (AUTH_MODE) {
+      location.href = "/auth/login?next=" + encodeURIComponent(location.pathname);
+    } else {
+      // 不清除已有令牌，提示用户通过「设置 Token」按钮重新输入。
+      toast("令牌无效或已过期，请点击右上角「设置 Token」重新输入", true);
+    }
     throw new Error("unauthorized");
   }
   const text = await response.text();
@@ -379,10 +384,29 @@ async function loadOverview() {
 
 document.getElementById("token-btn").onclick = () => promptToken();
 document.getElementById("refresh-btn").onclick = () => {
-  if (token()) loadOverview(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+  if (token() || AUTH_MODE) loadOverview(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
 };
 
-if (token()) loadOverview(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+async function initAuth() {
+  try {
+    const response = await fetch("/auth/me", { credentials: "same-origin" });
+    if (response.status === 401) {
+      location.href = "/auth/login?next=" + encodeURIComponent(location.pathname);
+      return;
+    }
+    const data = await response.json();
+    if (!data.enabled) return;
+    AUTH_MODE = true;
+    const button = document.getElementById("token-btn");
+    if (button) button.style.display = "none";
+  } catch (_) { /* 保持 legacy 令牌模式 */ }
+}
+
+(async () => {
+  await initAuth();
+  if (AUTH_MODE) { loadOverview(); return; }
+  if (token()) loadOverview(); else promptToken("请输入管理令牌 ADMIN_TOKEN");
+})();
 </script>
 </body>
 </html>
