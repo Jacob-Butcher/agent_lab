@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from agentlab.api.chat import create_router
@@ -19,7 +19,7 @@ from agentlab.core.logging_setup import configure_logging
 from agentlab.kb import KbError
 from agentlab.mcp import McpClient
 from agentlab.observability import setup_observability, shutdown_observability
-from agentlab.security import AuthMiddleware, AuthService
+from agentlab.security import AuthError, AuthMiddleware, AuthService
 
 
 @asynccontextmanager
@@ -123,8 +123,38 @@ def create_app(
     if admin_dir.is_dir():
         app.mount("/admin", StaticFiles(directory=str(admin_dir), html=True), name="admin")
 
-    # demo 挂在根路径，必须最后注册，避免遮蔽上方的 API 与管理页路由。
     demo_dir = Path(settings.demo_dir)
+    index_file = demo_dir / "index.html"
+    login_file = demo_dir / "login.html"
+
+    async def current_principal(request: Request):
+        auth = request.app.state.auth
+        if not auth.enabled:
+            return None
+        try:
+            return await auth.resolve(request)
+        except AuthError:
+            return None
+
+    @app.get("/login")
+    async def login_page(request: Request):
+        auth = request.app.state.auth
+        if not auth.enabled or await current_principal(request) is not None:
+            return RedirectResponse("/", status_code=302)
+        if login_file.is_file():
+            return FileResponse(login_file)
+        return RedirectResponse("/auth/login?next=/", status_code=302)
+
+    @app.get("/")
+    @app.get("/index.html")
+    async def index_page(request: Request):
+        if request.app.state.auth.enabled and await current_principal(request) is None:
+            return RedirectResponse("/login", status_code=302)
+        if index_file.is_file():
+            return FileResponse(index_file)
+        return JSONResponse({"detail": "demo not found"}, status_code=404)
+
+    # 其余静态资源仍由根路径挂载；/ 与 /login 已在上方注册，优先生效。
     if demo_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(demo_dir), html=True), name="demo")
 

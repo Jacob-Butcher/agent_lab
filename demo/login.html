@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>登录 · Java 专家知识库问答</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      padding: 20px; background: #f5f6f8; color: #1f2329;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Microsoft YaHei", sans-serif;
+    }
+    .card {
+      width: min(420px, 100%); padding: 32px 28px; background: #fff;
+      border: 1px solid #e6e8eb; border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(17, 24, 39, 0.08); text-align: center;
+    }
+    h1 { margin: 0 0 10px; font-size: 20px; }
+    .sub { margin: 0 0 24px; color: #6b7280; font-size: 14px; line-height: 1.6; }
+    .btn {
+      display: block; padding: 12px 16px; border-radius: 10px;
+      background: #2563eb; color: #fff; font-size: 15px; font-weight: 500;
+      text-decoration: none;
+    }
+    .btn:hover { background: #1d4ed8; }
+    .hint { margin: 18px 0 0; color: #9ca3af; font-size: 12px; }
+    .error { margin: 14px 0 0; color: #dc2626; font-size: 13px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Java 专家 · 知识库问答</h1>
+    <p class="sub">请先登录，登录成功后自动进入问答页。</p>
+    <a id="login-link" class="btn" href="/auth/login?next=/">使用统一认证登录</a>
+    <p id="error" class="error hidden">登录未完成，请重新尝试。</p>
+    <p class="hint">演示账号：demo / demo</p>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const next = params.get("next") || "/";
+    document.getElementById("login-link").href =
+      "/auth/login?next=" + encodeURIComponent(next);
+    if (params.get("auth_error")) {
+      document.getElementById("error").classList.remove("hidden");
+    }
+  </script>
+</body>
+</html>

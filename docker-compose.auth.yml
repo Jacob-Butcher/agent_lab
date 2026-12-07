@@ -32,6 +32,7 @@ services:
       AUTH_MCP_REDIRECT_URIS: ${APP_PUBLIC_ORIGIN:-http://localhost:8081}/callback
       AUTH_SERVICE_CLIENT_ID: ${AUTH_SERVICE_CLIENT_ID:-service-client}
       AUTH_SERVICE_CLIENT_SECRET: ${AUTH_SERVICE_CLIENT_SECRET:-service-secret}
+      AUTH_LOGOUT_REDIRECT_URI: ${APP_PUBLIC_ORIGIN:-http://localhost:8081}/login
     ports:
       - "9000:9000"
     restart: unless-stopped
