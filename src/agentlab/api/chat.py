@@ -14,6 +14,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from agentlab.api.chat_runs import ChatRunRegistry
 from agentlab.app.services import Services
+from agentlab.core.memory import ANONYMOUS_OWNER
 from agentlab.observability import langfuse_callback, observation, trace_attributes
 from agentlab.security.principal import AuthError
 from agentlab.security.service import get_principal
@@ -85,7 +86,8 @@ def _reasoning_text(chunk: Any) -> str:
 def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
     """构建聊天与历史消息路由。"""
     router = APIRouter()
-    locks: dict[str, asyncio.Lock] = {}
+    # 锁按 owner + session 隔离，避免不同用户使用相同 session_id 时互相排队。
+    locks: dict[tuple[str, str], asyncio.Lock] = {}
     runs = chat_runs or ChatRunRegistry()
 
     @router.post("/api/chat")
@@ -100,10 +102,11 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                 detail=f"message exceeds {services.settings.max_message_chars} characters",
             )
 
-        lock = locks.setdefault(body.session_id, asyncio.Lock())
-        request_id = body.request_id or secrets.token_urlsafe(18)
         principal = get_principal(request)
         subject = principal.subject if principal is not None else None
+        owner = subject or ANONYMOUS_OWNER
+        lock = locks.setdefault((owner, body.session_id), asyncio.Lock())
+        request_id = body.request_id or secrets.token_urlsafe(18)
 
         queue: asyncio.Queue[tuple[str, dict] | None] = asyncio.Queue()
 
@@ -142,6 +145,7 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                                 {
                                     "query": body.message,
                                     "session_id": body.session_id,
+                                    "owner": owner,
                                     "mcp_token": mcp_token,
                                 },
                                 stream_mode=["messages", "updates", "custom"],
@@ -249,9 +253,12 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
     @router.get("/api/sessions/{session_id}/messages")
     async def history(
         session_id: str,
+        request: Request,
         services: Annotated[Services, Depends(get_services)],
     ):
-        messages = await services.memory.load(session_id, 50)
+        principal = get_principal(request)
+        owner = principal.subject if principal is not None else ANONYMOUS_OWNER
+        messages = await services.memory.load(session_id, 50, owner=owner)
         return {"messages": [{"role": m.role, "content": m.content, "ts": m.ts} for m in messages]}
 
     return router

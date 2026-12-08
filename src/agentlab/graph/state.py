@@ -8,6 +8,10 @@ class AgentState(TypedDict, total=False):
 
     query: str
     session_id: str
+    # 记忆归属：认证开启时为 Principal.subject，关闭时为 anonymous
+    owner: str
+    # 超出窗口的较早对话摘要，由 normalize 维护并注入 Prompt
+    summary: str
     history: list[dict]
     retrieved: list[dict]
     citations: list[dict]

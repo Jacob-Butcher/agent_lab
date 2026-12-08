@@ -23,6 +23,8 @@ async def test_index_page_is_served():
         assert 'id="source-modal"' in response.text
         assert "openSource" in response.text
         assert "renderMarkdown" in response.text
+        assert "loadHistory" in response.text
+        assert "/api/sessions/" in response.text
         assert "innerHTML" not in response.text
     finally:
         await services.close()

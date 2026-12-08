@@ -39,7 +39,10 @@ async def build_backends(settings: Settings) -> tuple[ChunkStore, SessionMemory]
     # mock 或显式 memory 后端时全部走内存，便于测试与本地运行。
     if settings.is_mock or settings.store_backend == "memory":
         store: ChunkStore = InMemoryChunkStore()
-        memory: SessionMemory = InMemorySessionMemory(max_messages=settings.max_history_messages)
+        memory: SessionMemory = InMemorySessionMemory(
+            max_messages=settings.max_history_messages,
+            retain_messages=settings.memory_retain_messages,
+        )
     else:
         pool = AsyncConnectionPool(
             settings.postgres_dsn,
@@ -62,10 +65,14 @@ async def build_backends(settings: Settings) -> tuple[ChunkStore, SessionMemory]
                 redis,
                 max_messages=settings.max_history_messages,
                 ttl_seconds=settings.session_ttl_seconds,
+                retain_messages=settings.memory_retain_messages,
             )
             await wait_for(redis_memory.health)
             memory = redis_memory
         else:
-            memory = InMemorySessionMemory(max_messages=settings.max_history_messages)
+            memory = InMemorySessionMemory(
+                max_messages=settings.max_history_messages,
+                retain_messages=settings.memory_retain_messages,
+            )
 
     return store, memory

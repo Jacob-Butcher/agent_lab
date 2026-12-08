@@ -30,6 +30,33 @@ def test_defaults():
     assert s.embedding_dim == 1024
     assert s.rag_top_k == 5
     assert s.max_history_messages == 12
+    assert s.memory_retain_messages == 48
+    assert s.summary_enabled is True
+    assert s.summary_trigger_messages == 24
+    assert s.summary_max_chars == 1200
+    assert s.summary_timeout_seconds == 10
+
+
+def test_invalid_memory_settings_rejected():
+    with pytest.raises(ValueError, match="MEMORY_RETAIN_MESSAGES"):
+        _settings(
+            model_provider="mock", max_history_messages=12, memory_retain_messages=8
+        ).validate_runtime()
+    with pytest.raises(ValueError, match="SUMMARY_TRIGGER_MESSAGES"):
+        _settings(
+            model_provider="mock", max_history_messages=12, summary_trigger_messages=12
+        ).validate_runtime()
+    with pytest.raises(ValueError, match="MEMORY_RETAIN_MESSAGES"):
+        _settings(
+            model_provider="mock",
+            max_history_messages=12,
+            memory_retain_messages=20,
+            summary_trigger_messages=24,
+        ).validate_runtime()
+    with pytest.raises(ValueError, match="SUMMARY_MAX_CHARS"):
+        _settings(model_provider="mock", summary_max_chars=0).validate_runtime()
+    with pytest.raises(ValueError, match="SUMMARY_TIMEOUT_SECONDS"):
+        _settings(model_provider="mock", summary_timeout_seconds=0).validate_runtime()
 
 
 def test_kb_defaults():

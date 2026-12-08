@@ -37,7 +37,14 @@ class Settings(BaseSettings):
     # 向量库位置：postgres 需要 pgvector；memory 用于无 Docker 的本地演示
     store_backend: Literal["postgres", "memory"] = "postgres"
     session_ttl_seconds: int = 86400
+    # 注入 Prompt 的最近消息数；原始保留量与摘要阈值单独配置
     max_history_messages: int = 12
+    memory_retain_messages: int = 48
+    # 超出窗口的历史滚动压缩为摘要；失败时保留原消息，不丢上下文
+    summary_enabled: bool = True
+    summary_trigger_messages: int = 24
+    summary_max_chars: int = 1200
+    summary_timeout_seconds: float = 10.0
 
     # 检索：向量召回、BM25 混合、查询扩展与重排
     rag_top_k: int = 5
@@ -199,6 +206,16 @@ class Settings(BaseSettings):
             raise ValueError("EMBEDDING_API_KEY is required when EMBEDDING_BASE_URL is set")
         if self.max_history_messages <= 0:
             raise ValueError("MAX_HISTORY_MESSAGES must be positive")
+        if self.memory_retain_messages < self.max_history_messages:
+            raise ValueError("MEMORY_RETAIN_MESSAGES must be >= MAX_HISTORY_MESSAGES")
+        if self.summary_trigger_messages <= self.max_history_messages:
+            raise ValueError("SUMMARY_TRIGGER_MESSAGES must be > MAX_HISTORY_MESSAGES")
+        if self.memory_retain_messages < self.summary_trigger_messages:
+            raise ValueError("MEMORY_RETAIN_MESSAGES must be >= SUMMARY_TRIGGER_MESSAGES")
+        if self.summary_max_chars <= 0:
+            raise ValueError("SUMMARY_MAX_CHARS must be positive")
+        if self.summary_timeout_seconds <= 0:
+            raise ValueError("SUMMARY_TIMEOUT_SECONDS must be positive")
         if self.max_upload_bytes <= 0:
             raise ValueError("MAX_UPLOAD_BYTES must be positive")
         if self.max_doc_pages <= 0:

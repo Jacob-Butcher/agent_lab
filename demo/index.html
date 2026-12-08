@@ -204,6 +204,31 @@
       sessionId = makeSessionId();
       try { localStorage.setItem("agentlab_session", sessionId); } catch (e) { /* 隐私模式 */ }
     }
+
+    // 刷新或重新登录后从服务端恢复当前 session 的历史；归属由后端登录态决定。
+    async function loadHistory() {
+      try {
+        const response = await fetch(
+          `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
+          { credentials: "same-origin" }
+        );
+        if (response.status === 401 || !response.ok) return;
+        const data = await response.json();
+        const messages = Array.isArray(data.messages) ? data.messages : [];
+        if (!messages.length) return;
+        if (activeRun || messagesEl.children.length) return;
+        messagesEl.textContent = "";
+        for (const item of messages) {
+          const role = item.role === "user" ? "user" : "assistant";
+          const bubble = addMessage(role, item.content || "");
+          if (role === "assistant") {
+            renderMarkdown(bubble.querySelector(".text"), item.content || "", []);
+          }
+        }
+      } catch (_) {
+        // 历史加载失败不影响新一轮问答。
+      }
+    }
     window.addEventListener("error", (e) => {
       console.error("[agentlab] 前端异常:", e.message);
     });
@@ -703,6 +728,8 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closeSource();
     });
+
+    loadHistory();
   </script>
 </body>
 </html>
