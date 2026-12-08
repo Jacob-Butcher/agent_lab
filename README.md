@@ -168,6 +168,10 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `RAG_TOP_K` / `RAG_SCORE_THRESHOLD` | 检索数量与相似度阈值 |
 | `RAG_CHUNK_SIZE_TOKENS` / `RAG_CHUNK_OVERLAP_TOKENS` | 切块大小与重叠（近似 token），默认 `512` / `80` |
 | `MAX_HISTORY_MESSAGES` | 传给模型的最近消息数 |
+| `MEMORY_RETAIN_MESSAGES` | 记忆后端保留的原始消息数，默认 48 |
+| `SUMMARY_ENABLED` | 是否把超出窗口的较早对话滚动压缩为摘要 |
+| `SUMMARY_TRIGGER_MESSAGES` / `SUMMARY_MAX_CHARS` | 摘要触发消息数与摘要最大字符数 |
+| `SUMMARY_TIMEOUT_SECONDS` | 摘要模型调用超时（秒） |
 | `MOCK_STREAM_DELAY_MS` | mock 模式逐字输出间隔（毫秒），默认 0；本地演示设 15 可看到 SSE 流式效果 |
 | `LOG_LEVEL` | 应用日志级别：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`，默认 `INFO` |
 | `ADMIN_TOKEN` | 知识库管理页令牌，留空则禁用管理接口（503） |
@@ -269,6 +273,14 @@ curl -s http://localhost:8080/api/auth/diagnostics --cookie 'agentlab_session=<�
 管理员访问时优先透传自己的 token，因此下游 Gateway 看到的也是同一个用户身份。
 
 > 说明：会话保存在进程内存，多副本需粘性会话或改用 Redis；access token 15 分钟过期，服务端用 refresh token 自动续期。生产必须使用 HTTPS 并设置 `AUTH_COOKIE_SECURE=true`，同时替换 token-service 的 demo 凭据。退出登录会同时跳转 token-service `GET /logout` 清除其 `JSESSIONID`；token-service 的 `AUTH_LOGOUT_REDIRECT_URI` 建议设为 Python 应用首页，退出后自动回来。
+
+### 会话记忆
+
+- 记忆按 `Principal.subject + session_id` 隔离；认证关闭时使用 `anonymous`。客户端只能选择 `session_id`，不能指定归属。
+- Redis key 形如 `session:<owner_hash>:<session_id>:messages`，摘要存同前缀的 `:summary`；旧的无归属 key 不自动迁移。
+- Prompt 默认注入最近 `MAX_HISTORY_MESSAGES=12` 条消息；原始消息最多保留 `MEMORY_RETAIN_MESSAGES=48` 条。
+- 超过 `SUMMARY_TRIGGER_MESSAGES=24` 时，`normalize` 会把较早消息与已有摘要压缩成新摘要，成功后才裁剪旧消息；摘要失败不影响本轮回答。
+- 页面刷新或重新登录后，前端调用 `GET /api/sessions/{session_id}/messages` 恢复当前用户的历史气泡；不同用户登录看到的是空历史。
 
 ### Docker 联调（Python + token-service + gateway）
 

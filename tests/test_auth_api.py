@@ -131,6 +131,22 @@ async def test_chat_accepts_authenticated_user(app):
     assert "event: done" in response.text
 
 
+async def test_session_history_is_scoped_to_principal(app):
+    body = {"session_id": "session-1234", "message": "退款"}
+    async with await _client(app) as client:
+        await client.post("/api/chat", json=body, headers={"Authorization": "Bearer admin"})
+        mine = await client.get(
+            "/api/sessions/session-1234/messages",
+            headers={"Authorization": "Bearer admin"},
+        )
+        other = await client.get(
+            "/api/sessions/session-1234/messages",
+            headers={"Authorization": "Bearer user"},
+        )
+    assert len(mine.json()["messages"]) == 2
+    assert other.json()["messages"] == []
+
+
 async def test_admin_api_requires_admin_role(app):
     async with await _client(app) as client:
         forbidden = await client.get(

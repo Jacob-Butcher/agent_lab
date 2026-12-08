@@ -44,3 +44,42 @@ async def test_in_memory_memory_works():
     messages = await memory.load("s", 10)
     assert len(messages) == 4
     assert await memory.health() is True
+
+
+async def test_owner_isolation_in_memory():
+    memory = InMemorySessionMemory(max_messages=4)
+    await memory.append("s", "alice-q", "alice-a", owner="alice")
+
+    assert (await memory.load("s", 10, owner="alice"))[0].content == "alice-q"
+    assert await memory.load("s", 10, owner="bob") == []
+    assert await memory.get_summary("s", owner="bob") == ""
+
+
+async def test_owner_isolation_in_redis(fake_redis):
+    memory = RedisSessionMemory(fake_redis, max_messages=4, ttl_seconds=60)
+    await memory.append("s", "alice-q", "alice-a", owner="alice")
+
+    assert (await memory.load("s", 10, owner="alice"))[0].content == "alice-q"
+    assert await memory.load("s", 10, owner="bob") == []
+
+
+async def test_redis_summary_and_trim(fake_redis):
+    memory = RedisSessionMemory(fake_redis, max_messages=4, ttl_seconds=60)
+    for i in range(3):
+        await memory.append("s1", f"u{i}", f"a{i}")
+
+    await memory.apply_summary("s1", "用户关注退款时效", keep=2)
+
+    assert await memory.get_summary("s1") == "用户关注退款时效"
+    assert [m.content for m in await memory.load_all("s1")] == ["u2", "a2"]
+
+
+async def test_in_memory_summary_and_trim():
+    memory = InMemorySessionMemory(max_messages=4)
+    for i in range(3):
+        await memory.append("s1", f"u{i}", f"a{i}")
+
+    await memory.apply_summary("s1", "摘要", keep=2)
+
+    assert await memory.get_summary("s1") == "摘要"
+    assert [m.content for m in await memory.load_all("s1")] == ["u2", "a2"]
