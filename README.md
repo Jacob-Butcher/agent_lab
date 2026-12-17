@@ -534,6 +534,14 @@ uv run python scripts/run_langfuse_experiment.py
 uv run python scripts/run_langfuse_experiment.py --judge --expand-neighbors --run-name release-2026-12-17
 ```
 
+- **负向 trace 自动入队**（默认条件 `user_feedback=0`、`answer_empty=1`、`retrieval_empty=1`、`error=1`、`tool_error=1`、`cancelled=1`，最近 24 小时，最多 50 条，自动跳过已入队 trace）：
+
+```bash
+uv run python scripts/langfuse_queue_triage.py --dry-run
+uv run python scripts/langfuse_queue_triage.py --hours 72 --limit 100 --environment production
+uv run python scripts/langfuse_queue_triage.py --score user_feedback=0 --score error=1
+```
+
 建议在 Langfuse UI 建好 `failure_category`（CATEGORICAL）、`severity` 等 Score Config 与 Annotation Queue，按 `user_feedback=0`、`answer_empty=1`、`retrieval_empty=1`、`error=1` 过滤线上 trace 分诊；注意 Score Config 与 Annotation Queue 创建后不可删除/修改，先确认命名后再全量使用。
 
 ## 验收清单（服务器）

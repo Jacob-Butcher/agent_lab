@@ -269,3 +269,113 @@ def test_aggregate_evaluator_means_numeric_scores():
         {"name": "avg_citation_present", "value": 1.0},
         {"name": "avg_recall@5", "value": 0.5},
     ]
+
+
+def test_parse_score_condition_infers_data_type():
+    assert loop.parse_score_condition("user_feedback=0") == {
+        "name": "user_feedback",
+        "data_type": "BOOLEAN",
+        "value": "false",
+    }
+    assert loop.parse_score_condition("answer_empty=1") == {
+        "name": "answer_empty",
+        "data_type": "BOOLEAN",
+        "value": "true",
+    }
+    assert loop.parse_score_condition("flag=true")["value"] == "true"
+    assert loop.parse_score_condition("user_feedback_reason=wrong_answer") == {
+        "name": "user_feedback_reason",
+        "data_type": "CATEGORICAL",
+        "value": "wrong_answer",
+    }
+    assert loop.parse_score_condition("score=0.75") == {
+        "name": "score",
+        "data_type": "NUMERIC",
+        "value": "0.75",
+    }
+    with pytest.raises(ValueError):
+        loop.parse_score_condition("missing-separator")
+
+
+class _FakeQueuesApi:
+    def __init__(self, existing: set[str] | None = None) -> None:
+        self.existing = set(existing or ())
+        self.created: list[tuple[str, str, str]] = []
+
+    def list_queues(self, *, page=1, limit=100):
+        return SimpleNamespace(
+            data=[SimpleNamespace(id="queue-1", name="badcase-triage")],
+            meta=SimpleNamespace(total_pages=1),
+        )
+
+    def list_queue_items(self, queue_id, *, page=1, limit=100):
+        items = [SimpleNamespace(object_id=item) for item in sorted(self.existing)]
+        return SimpleNamespace(data=items, meta=SimpleNamespace(total_pages=1))
+
+    def create_queue_item(self, queue_id, *, object_id, object_type):
+        self.created.append((queue_id, object_id, object_type))
+        self.existing.add(object_id)
+
+
+class _FakeScoresApi:
+    def __init__(self, mapping: dict[tuple[str, str], list[str]]) -> None:
+        self.mapping = mapping
+        self.calls: list[dict] = []
+
+    def get_many(self, **kwargs):
+        self.calls.append(kwargs)
+        rows = self.mapping.get((kwargs["name"], kwargs["value"]), [])
+        data = [
+            SimpleNamespace(subject=SimpleNamespace(kind="trace", id=trace_id))
+            for trace_id in rows
+        ]
+        return SimpleNamespace(data=data, meta=SimpleNamespace(cursor=None))
+
+
+def test_enqueue_triage_traces_filters_and_dedupes():
+    queues = _FakeQueuesApi(existing={"t-2"})
+    scores = _FakeScoresApi(
+        {
+            ("user_feedback", "false"): ["t-1", "t-2"],
+            ("error", "true"): ["t-2", "t-3"],
+        }
+    )
+    client = SimpleNamespace(
+        api=SimpleNamespace(annotation_queues=queues, scores=scores)
+    )
+    result = loop.enqueue_triage_traces(
+        client,
+        conditions=["user_feedback=0", "error=1"],
+        hours=48,
+        limit=10,
+        environment="production",
+        delay_seconds=0,
+    )
+    assert result["found"] == 3
+    assert result["added"] == ["t-1", "t-3"]
+    assert result["skipped_existing"] == ["t-2"]
+    assert result["errors"] == []
+    assert queues.created == [
+        ("queue-1", "t-1", "TRACE"),
+        ("queue-1", "t-3", "TRACE"),
+    ]
+    assert scores.calls[0]["name"] == "user_feedback"
+    assert scores.calls[0]["data_type"] == "BOOLEAN"
+    assert scores.calls[0]["value"] == "false"
+    assert scores.calls[0]["fields"] == "subject"
+    assert scores.calls[0]["environment"] == "production"
+
+
+def test_enqueue_triage_traces_dry_run_does_not_write():
+    queues = _FakeQueuesApi()
+    scores = _FakeScoresApi({("answer_empty", "true"): ["t-9"]})
+    client = SimpleNamespace(
+        api=SimpleNamespace(annotation_queues=queues, scores=scores)
+    )
+    result = loop.enqueue_triage_traces(
+        client, conditions=["answer_empty=1"], dry_run=True, delay_seconds=0
+    )
+    assert result["dry_run"] is True
+    assert result["added"] == ["t-9"]
+    assert queues.created == []
+

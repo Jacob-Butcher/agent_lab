@@ -10,8 +10,9 @@ import asyncio
 import logging
 import re
 import subprocess
+import time
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -179,6 +180,174 @@ def promote_trace(
     _ensure_dataset(client, dataset)
     client.create_dataset_item(dataset_name=dataset, **payload)
     return {"dataset": dataset, **payload}
+
+
+DEFAULT_TRIAGE_SCORES = (
+    "user_feedback=0",
+    "answer_empty=1",
+    "retrieval_empty=1",
+    "error=1",
+    "tool_error=1",
+    "cancelled=1",
+)
+
+
+def parse_score_condition(raw: str) -> dict[str, str]:
+    """解析 ``name=value`` 形式的分数筛选条件，并按值推断 dataType。"""
+    name, sep, value = raw.partition("=")
+    name = name.strip()
+    value = value.strip()
+    if not sep or not name or not value:
+        raise ValueError(f"分数条件格式应为 name=value：{raw}")
+    lowered = value.lower()
+    if lowered in {"true", "false"}:
+        data_type, value = "BOOLEAN", lowered
+    elif lowered in {"0", "1"}:
+        # 应用里的 BOOLEAN score 以 0/1 或 true/false 写入，这里统一转成 API 的 true/false。
+        data_type, value = "BOOLEAN", "true" if lowered == "1" else "false"
+    else:
+        try:
+            float(value)
+        except ValueError:
+            data_type = "CATEGORICAL"
+        else:
+            data_type = "NUMERIC"
+    return {"name": name, "data_type": data_type, "value": value}
+
+
+def _score_trace_id(score: Any) -> str | None:
+    subject = getattr(score, "subject", None)
+    if subject is None:
+        return None
+    kind = getattr(subject, "kind", None)
+    kind = getattr(kind, "value", kind)
+    if str(kind).lower() == "trace":
+        return getattr(subject, "id", None)
+    return getattr(subject, "trace_id", None)
+
+
+def _find_queue(client: Any, queue_name: str) -> Any:
+    page = 1
+    while True:
+        response = client.api.annotation_queues.list_queues(page=page, limit=100)
+        for queue in response.data:
+            if queue.name == queue_name:
+                return queue
+        total_pages = getattr(getattr(response, "meta", None), "total_pages", 1) or 1
+        if page >= total_pages:
+            break
+        page += 1
+    raise ValueError(f"Langfuse 标注队列不存在：{queue_name}")
+
+
+def _existing_queue_trace_ids(client: Any, queue_id: str) -> set[str]:
+    existing: set[str] = set()
+    page = 1
+    while True:
+        response = client.api.annotation_queues.list_queue_items(
+            queue_id, page=page, limit=100
+        )
+        items = getattr(response, "data", []) or []
+        for item in items:
+            object_id = getattr(item, "object_id", None)
+            if object_id:
+                existing.add(str(object_id))
+        total_pages = getattr(getattr(response, "meta", None), "total_pages", 1) or 1
+        if not items or page >= total_pages:
+            break
+        page += 1
+    return existing
+
+
+def enqueue_triage_traces(
+    client: Any,
+    *,
+    queue_name: str = "badcase-triage",
+    conditions: list[str] | None = None,
+    hours: float = 24.0,
+    limit: int = 50,
+    environment: str | None = None,
+    dry_run: bool = False,
+    delay_seconds: float = 0.2,
+) -> dict[str, Any]:
+    """按 BOOLEAN/CATEGORICAL/NUMERIC score 条件筛选 trace 并加入标注队列。"""
+    if hours <= 0:
+        raise ValueError("hours 必须为正数")
+    if limit <= 0:
+        raise ValueError("limit 必须为正数")
+    parsed_conditions = [
+        parse_score_condition(item) for item in (conditions or list(DEFAULT_TRIAGE_SCORES))
+    ]
+    queue = _find_queue(client, queue_name)
+    existing = set() if dry_run else _existing_queue_trace_ids(client, queue.id)
+    now = datetime.now(UTC)
+    start = now - timedelta(hours=hours)
+
+    matches: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for condition in parsed_conditions:
+        cursor: str | None = None
+        while len(matches) < limit:
+            kwargs: dict[str, Any] = {
+                "limit": min(100, limit - len(matches)),
+                "name": condition["name"],
+                "data_type": condition["data_type"],
+                "value": condition["value"],
+                "fields": "subject",
+                "from_timestamp": start,
+                "to_timestamp": now,
+            }
+            if environment:
+                kwargs["environment"] = environment
+            if cursor:
+                kwargs["cursor"] = cursor
+            response = client.api.scores.get_many(**kwargs)
+            scores = getattr(response, "data", []) or []
+            for score in scores:
+                trace_id = _score_trace_id(score)
+                if trace_id and trace_id not in seen:
+                    seen.add(trace_id)
+                    matches.append(
+                        {"trace_id": trace_id, "matched_score": condition["name"]}
+                    )
+            cursor = getattr(getattr(response, "meta", None), "cursor", None)
+            if not cursor or not scores or len(matches) >= limit:
+                break
+
+    added: list[str] = []
+    skipped: list[str] = []
+    errors: list[dict[str, str]] = []
+    for match in matches:
+        trace_id = match["trace_id"]
+        if trace_id in existing:
+            skipped.append(trace_id)
+            continue
+        if dry_run:
+            added.append(trace_id)
+            continue
+        try:
+            client.api.annotation_queues.create_queue_item(
+                queue.id,
+                object_id=trace_id,
+                object_type="TRACE",
+            )
+            added.append(trace_id)
+            if delay_seconds > 0:
+                time.sleep(delay_seconds)
+        except Exception as exc:
+            errors.append(
+                {"trace_id": trace_id, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+            )
+    return {
+        "queue": queue_name,
+        "queue_id": queue.id,
+        "conditions": parsed_conditions,
+        "found": len(matches),
+        "added": added,
+        "skipped_existing": skipped,
+        "errors": errors,
+        "dry_run": dry_run,
+    }
 
 
 def _git_sha() -> str:
