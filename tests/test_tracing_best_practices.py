@@ -6,10 +6,11 @@ import json
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessageChunk, BaseMessage
-from langchain_core.outputs import ChatGenerationChunk, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult, LLMResult
 from langfuse.types import OtelSpanIdentifier
 from pydantic import Field
 
@@ -242,3 +243,43 @@ def test_create_langfuse_passes_masking_hook(monkeypatch):
     )
     obs._create_langfuse(settings, object())
     assert captured["mask_otel_spans"] is obs._mask_otel_spans
+
+
+def test_reasoning_capture_mixin_attaches_stream_and_response_reasoning():
+    class DummyBase:
+        def __init__(self) -> None:
+            self.ended = False
+
+        def on_llm_new_token(self, token, *, run_id=None, parent_run_id=None, **kwargs):
+            return None
+
+        def on_llm_end(self, response, *, run_id=None, parent_run_id=None, **kwargs):
+            self.ended = True
+
+        def on_llm_error(self, error, *, run_id=None, parent_run_id=None, **kwargs):
+            return None
+
+    class Handler(obs._ReasoningCaptureMixin, DummyBase):
+        pass
+
+    handler = Handler()
+    run_id = uuid4()
+    chunk = SimpleNamespace(
+        message=SimpleNamespace(
+            additional_kwargs={},
+            response_metadata={"reasoning_content": "第一段思考"},
+        )
+    )
+    handler.on_llm_new_token("", run_id=run_id, chunk=chunk)
+    streamed = AIMessage(content="回答")
+    response = LLMResult(generations=[[ChatGeneration(message=streamed)]])
+    handler.on_llm_end(response, run_id=run_id)
+    assert streamed.additional_kwargs["reasoning_content"] == "第一段思考"
+    assert handler.ended is True
+
+    non_streamed = AIMessage(
+        content="回答", response_metadata={"reasoning_content": "非流式思考"}
+    )
+    response2 = LLMResult(generations=[[ChatGeneration(message=non_streamed)]])
+    handler.on_llm_end(response2, run_id=uuid4())
+    assert non_streamed.additional_kwargs["reasoning_content"] == "非流式思考"

@@ -239,10 +239,119 @@ def langfuse_callback() -> Any | None:
     try:
         from langfuse.langchain import CallbackHandler
 
-        return CallbackHandler()
+        class ReasoningCallbackHandler(_ReasoningCaptureMixin, CallbackHandler):
+            pass
+
+        return ReasoningCallbackHandler()
     except Exception:
         logger.warning("langfuse callback handler unavailable", exc_info=True)
         return None
+
+
+# 推理模型把思考放在 reasoning_content / response_metadata / content part 中；
+# LangChain 默认 CallbackHandler 只序列化 content，这里捕获后附加到 generation output。
+_REASONING_KEYS = ("reasoning_content", "reasoning")
+
+
+def _message_reasoning(message: Any) -> str:
+    additional = getattr(message, "additional_kwargs", None) or {}
+    if isinstance(additional, dict):
+        for key in _REASONING_KEYS:
+            value = additional.get(key)
+            if value:
+                return str(value)
+    metadata = getattr(message, "response_metadata", None) or {}
+    if isinstance(metadata, dict):
+        for key in _REASONING_KEYS:
+            value = metadata.get(key)
+            if value:
+                return str(value)
+    content = getattr(message, "content", None)
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") in {"reasoning", "thinking"}:
+                parts.append(str(part.get("text") or part.get("reasoning") or ""))
+        return "".join(parts)
+    return ""
+
+
+def _attach_reasoning(response: Any, captured: str) -> None:
+    """把捕获到的 reasoning 写入每个 generation 消息的 additional_kwargs。"""
+    for generations in getattr(response, "generations", None) or []:
+        for generation in generations:
+            message = getattr(generation, "message", None)
+            if message is None:
+                continue
+            reasoning = captured or _message_reasoning(message)
+            if not reasoning:
+                continue
+            additional = getattr(message, "additional_kwargs", None)
+            if not isinstance(additional, dict):
+                continue
+            if any(additional.get(key) for key in _REASONING_KEYS):
+                continue
+            additional["reasoning_content"] = reasoning
+
+
+class _ReasoningCaptureMixin:
+    """为 Langfuse CallbackHandler 补充 reasoning 捕获（流式累计 + 响应元数据）。"""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._reasoning_tokens: dict[Any, list[str]] = {}
+
+    def on_llm_new_token(
+        self,
+        token: str,
+        *,
+        run_id: Any = None,
+        parent_run_id: Any = None,
+        chunk: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        if run_id is not None and chunk is not None:
+            message = getattr(chunk, "message", chunk)
+            text = _message_reasoning(message)
+            if text:
+                self._reasoning_tokens.setdefault(run_id, []).append(text)
+        return super().on_llm_new_token(
+            token, run_id=run_id, parent_run_id=parent_run_id, **kwargs
+        )
+
+    def on_llm_end(
+        self,
+        response: Any,
+        *,
+        run_id: Any = None,
+        parent_run_id: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        captured = ""
+        if run_id is not None:
+            captured = "".join(self._reasoning_tokens.pop(run_id, []))
+        try:
+            _attach_reasoning(response, captured)
+            return super().on_llm_end(
+                response, run_id=run_id, parent_run_id=parent_run_id, **kwargs
+            )
+        finally:
+            if run_id is not None:
+                self._reasoning_tokens.pop(run_id, None)
+
+    def on_llm_error(
+        self,
+        error: BaseException,
+        *,
+        run_id: Any = None,
+        parent_run_id: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        if run_id is not None:
+            self._reasoning_tokens.pop(run_id, None)
+        return super().on_llm_error(
+            error, run_id=run_id, parent_run_id=parent_run_id, **kwargs
+        )
 
 
 @contextmanager
