@@ -151,6 +151,7 @@ async def test_chat_passes_callback_and_session(monkeypatch):
         *, trace_name, session_id=None, user_id=None, version=None, tags=None, metadata=None
     ):
         record["trace"] = (trace_name, session_id, user_id, version, tags)
+        record["trace_metadata"] = metadata
         yield
 
     class RecordingGraph:
@@ -181,6 +182,8 @@ async def test_chat_passes_callback_and_session(monkeypatch):
             None,
             ["chat"],
         )
+        assert record["trace_metadata"]["feature"] == "chat"
+        assert record["trace_metadata"]["request_id"]
         assert record["config"] == {
             "callbacks": ["handler"],
             "run_name": "handle-chat-message",

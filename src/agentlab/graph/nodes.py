@@ -6,6 +6,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Any
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -15,6 +16,7 @@ from langgraph.config import get_stream_writer
 from agentlab.core.config import Settings
 from agentlab.core.memory import ANONYMOUS_OWNER, SessionMemory
 from agentlab.mcp import McpClient
+from agentlab.observability import observation
 from agentlab.rag.retriever import QueryRetriever, retrieve
 from agentlab.rag.store import ChunkStore
 
@@ -361,23 +363,58 @@ def make_nodes(
         return {"intent": intent}
 
     async def retrieve_node(state: dict) -> dict:
-        _emit({"stage": "retrieval", "status": "started", "query": state["query"]})
-        if retriever is not None:
-            # 只有聊天节点开启邻居扩展；管理页预览与评测走默认不扩展。
-            result = await retriever.retrieve(
-                state["query"],
-                top_k=settings.rag_top_k,
-                threshold=settings.rag_score_threshold,
-                expand_neighbors=True,
-            )
-        else:
-            result = await retrieve(
-                state["query"],
-                embeddings,
-                store,
-                top_k=settings.rag_top_k,
-                threshold=settings.rag_score_threshold,
-            )
+        query = state["query"]
+        _emit({"stage": "retrieval", "status": "started", "query": query})
+        with observation(
+            "retrieve-context",
+            as_type="retriever",
+            input={"query": query},
+            metadata={
+                "top_k": settings.rag_top_k,
+                "threshold": settings.rag_score_threshold,
+            },
+        ) as span:
+            if retriever is not None:
+                # 只有聊天节点开启邻居扩展；管理页预览与评测走默认不扩展。
+                result = await retriever.retrieve(
+                    query,
+                    top_k=settings.rag_top_k,
+                    threshold=settings.rag_score_threshold,
+                    expand_neighbors=True,
+                )
+            else:
+                result = await retrieve(
+                    query,
+                    embeddings,
+                    store,
+                    top_k=settings.rag_top_k,
+                    threshold=settings.rag_score_threshold,
+                )
+            if span is not None:
+                span.update(
+                    output={
+                        "mode": result.mode,
+                        "chunks": [
+                            {
+                                "doc_id": row.doc_id,
+                                "chunk_index": row.chunk_index,
+                                "title": row.title,
+                                "heading": row.heading,
+                                "score": round(float(row.score), 4),
+                            }
+                            for row in result.chunks
+                        ],
+                        "expanded_queries": result.expanded_queries,
+                        "context_chars": len(result.context),
+                    },
+                    metadata={
+                        "mode": result.mode,
+                        "chunk_count": len(result.chunks),
+                        "neighbor_count": max(
+                            0, len(result.context_chunks) - len(result.chunks)
+                        ),
+                    },
+                )
         _emit(
             {
                 "stage": "retrieval",
@@ -450,27 +487,50 @@ def make_nodes(
                             "arguments": _preview(arguments),
                         }
                     )
-                    try:
-                        result = await mcp.call_tool(token, name, arguments)
-                        output = _tool_result_text(result)
-                        _emit(
-                            {
-                                "stage": "tool_result",
-                                "tool": name,
-                                "isError": bool(result.get("isError")),
-                                "preview": _preview(output),
-                            }
-                        )
-                    except Exception as exc:
-                        logger.warning("MCP tool %s failed: %s", name, type(exc).__name__)
-                        output = f"工具调用失败：{type(exc).__name__}"
-                        _emit(
-                            {
-                                "stage": "tool_error",
-                                "tool": name,
-                                "error": type(exc).__name__,
-                            }
-                        )
+                    with observation(
+                        "call-tool",
+                        as_type="tool",
+                        input={"tool": name, "arguments": arguments},
+                        metadata={"tool": name},
+                    ) as tool_span:
+                        try:
+                            result = await mcp.call_tool(token, name, arguments)
+                            output = _tool_result_text(result)
+                            is_error = bool(result.get("isError"))
+                            if tool_span is not None:
+                                update_kwargs: dict[str, Any] = {
+                                    "output": output,
+                                    "metadata": {"tool": name, "isError": is_error},
+                                }
+                                if is_error:
+                                    update_kwargs["level"] = "ERROR"
+                                tool_span.update(**update_kwargs)
+                            _emit(
+                                {
+                                    "stage": "tool_result",
+                                    "tool": name,
+                                    "isError": is_error,
+                                    "preview": _preview(output),
+                                }
+                            )
+                        except Exception as exc:
+                            logger.warning(
+                                "MCP tool %s failed: %s", name, type(exc).__name__
+                            )
+                            output = f"工具调用失败：{type(exc).__name__}"
+                            if tool_span is not None:
+                                tool_span.update(
+                                    output=output,
+                                    level="ERROR",
+                                    status_message=type(exc).__name__,
+                                )
+                            _emit(
+                                {
+                                    "stage": "tool_error",
+                                    "tool": name,
+                                    "error": type(exc).__name__,
+                                }
+                            )
                     conversation.append(
                         ToolMessage(
                             content=output,

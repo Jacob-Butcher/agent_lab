@@ -492,6 +492,8 @@ open http://localhost:16686
 配置 `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`（以及可选的 `LANGFUSE_BASE_URL`）即可启用：
 
 - `/api/chat` 每轮对话一条 trace，`trace_name=chat-response`，同一 `session_id` 归组；根 observation 为 `chat-response`（输入=用户消息，输出=助手回答），回答生成与查询扩展以 generation 呈现，并带 `chat` 标签。
+- trace 元数据包含 `request_id` / `feature=chat`，根 observation 元数据包含 `intent`、`retrieval_ran`、`retrieval_count`、`tool_used`、`answer_empty`；检索步骤以 `retrieve-context`（`retriever` 类型）呈现，MCP 工具调用以 `call-tool`（`tool` 类型）呈现，便于按步骤筛选与评估。
+- 导出前脱敏（`mask_otel_spans`）：所有 span 字符串属性中的 `mcp_token`、`access_token`、`authorization`、`api_key`、`password` 等敏感 JSON 字段、JWT 与 Bearer token 会替换为 `[REDACTED]` / `[REDACTED_JWT]`，避免 MCP JWT 进入 Langfuse。
 - 评测回答与评审分别以 `eval-answer` / `eval-judge` observation 呈现，带输入输出与 `eval` 标签。
 - `LANGFUSE_TRACING_ENVIRONMENT` 区分环境，避免测试 trace 混入生产看板；Cloud、本地 lite、自托管只改 `LANGFUSE_BASE_URL`，接入代码不变；凭据缺失或后端不可达时对话不受影响，仅后台导出失败。
 

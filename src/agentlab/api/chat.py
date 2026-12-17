@@ -143,10 +143,12 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
             answer = ""
             mcp_token = ""
             trace_id: str | None = None
+            intent = ""
             retrieval_ran = False
             retrieved_count = 0
             tool_used = False
             tool_failed = False
+            answer_empty = False
             try:
                 if services.settings.mcp_chat_enabled and services.settings.mcp_send_auth:
                     try:
@@ -161,6 +163,7 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                         user_id=owner,
                         version=services.settings.app_version or None,
                         tags=["chat"],
+                        metadata={"request_id": request_id, "feature": "chat"},
                     ):
                         handler = langfuse_callback()
                         config = (
@@ -240,12 +243,27 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                                                 queue.put_nowait(("citation", citation))
                                         if node == "respond":
                                             answer = update.get("answer", "")
+                            answer_empty = _is_empty_answer(answer)
                             if root is not None:
-                                root.update(output=[{"role": "assistant", "content": answer}])
+                                metadata: dict[str, Any] = {
+                                    "feature": "chat",
+                                    "request_id": request_id,
+                                    "retrieval_ran": retrieval_ran,
+                                    "tool_used": tool_used,
+                                    "answer_empty": answer_empty,
+                                }
+                                if intent:
+                                    metadata["intent"] = intent
+                                if retrieval_ran:
+                                    metadata["retrieval_count"] = retrieved_count
+                                root.update(
+                                    output=[{"role": "assistant", "content": answer}],
+                                    metadata=metadata,
+                                )
                 if trace_id:
                     record_score(
                         "answer_empty",
-                        1.0 if _is_empty_answer(answer) else 0.0,
+                        1.0 if answer_empty else 0.0,
                         trace_id=trace_id,
                         data_type="BOOLEAN",
                     )

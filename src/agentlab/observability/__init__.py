@@ -8,6 +8,7 @@ Langfuse 通过同一 provider 上的 span processor 导出 LLM trace。
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from typing import Any
@@ -25,6 +26,50 @@ logger = logging.getLogger(__name__)
 _provider: TracerProvider | None = None
 _langfuse: Any | None = None
 _disabled = False
+
+# 导出前脱敏：JSON 中的敏感凭证字段、JWT 与 Bearer token 一律替换为占位符。
+_SENSITIVE_KEY_RE = re.compile(
+    r'(?i)(\\?"(?:mcp_token|access_token|refresh_token|id_token|authorization'
+    r'|api_key|secret_key|password)\\?"\s*:\s*\\?")[^"\\]*(\\?")'
+)
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b")
+_BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}")
+
+
+def mask_sensitive_text(text: str) -> str:
+    """对 trace 字符串脱敏：敏感 JSON 键值、JWT 与 Bearer token。"""
+    masked = _SENSITIVE_KEY_RE.sub(r"\1[REDACTED]\2", text)
+    masked = _JWT_RE.sub("[REDACTED_JWT]", masked)
+    return _BEARER_RE.sub("Bearer [REDACTED]", masked)
+
+
+def _mask_attribute(value: Any) -> Any:
+    if isinstance(value, str):
+        return mask_sensitive_text(value)
+    if isinstance(value, (list, tuple)) and any(isinstance(item, str) for item in value):
+        masked = [
+            mask_sensitive_text(item) if isinstance(item, str) else item for item in value
+        ]
+        return tuple(masked) if isinstance(value, tuple) else masked
+    return value
+
+
+def _mask_otel_spans(params: Any) -> Any:
+    """Langfuse 导出阶段脱敏：扫描所有 span 字符串属性并替换敏感内容。"""
+    from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
+
+    patches: dict[Any, Any] = {}
+    for identifier, span in params.spans.items():
+        replacements: dict[str, Any] = {}
+        for key, value in span.attributes.items():
+            masked = _mask_attribute(value)
+            if masked != value:
+                replacements[key] = masked
+        if replacements:
+            patches[identifier] = OtelSpanPatch(set_attributes=replacements)
+    if not patches:
+        return None
+    return MaskOtelSpansResult(span_patches=patches)
 
 
 def _traces_endpoint(base: str) -> str:
@@ -63,6 +108,7 @@ def _create_langfuse(settings: Settings, provider: TracerProvider) -> Any:
         base_url=settings.langfuse_base_url,
         environment=settings.langfuse_tracing_environment,
         tracer_provider=provider,
+        mask_otel_spans=_mask_otel_spans,
     )
 
 
