@@ -55,10 +55,14 @@ class Settings(BaseSettings):
     query_expansion_enabled: bool = True
     query_expansion_count: int = 2
     rerank_enabled: bool = True
+    # 重排服务商：dashscope（gte-rerank）或 siliconflow（/v1/rerank，支持 BGE CrossEncoder）
+    rerank_provider: Literal["dashscope", "siliconflow"] = "dashscope"
     rerank_model: str = "gte-rerank-v2"
     rerank_base_url: str = (
         "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
     )
+    # 重排独立 Key；留空回落到 dashscope_api_key
+    rerank_api_key: str | None = None
     rerank_candidates: int = 20
     rerank_timeout_seconds: float = 10.0
     # 邻页上下文：命中翻页式文档（PPT/PDF）时附带相邻页；管理页预览不扩展，评测可按 A/B 开关启用
@@ -198,6 +202,10 @@ class Settings(BaseSettings):
     @property
     def resolved_embedding_base_url(self) -> str:
         return self.embedding_base_url or self.dashscope_base_url
+
+    @property
+    def resolved_rerank_api_key(self) -> str:
+        return self.rerank_api_key or self.dashscope_api_key
 
     @property
     def resolved_ocr_base_url(self) -> str:

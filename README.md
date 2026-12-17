@@ -114,7 +114,7 @@ SELinux 主机还需为 bind mount 加 `:z`（如 `./data/uploads:/app/data/uplo
 
 ## 检索链路
 
-检索流水线：查询扩展（LLM，可关）→ 向量检索（pgvector）与 BM25（jieba 分词）双路召回 → 加权 RRF 融合 → gte-rerank 重排（可关）。
+检索流水线：查询扩展（LLM，可关）→ 向量检索（pgvector）与 BM25（jieba 分词）双路召回 → 加权 RRF 融合 → 重排（DashScope gte-rerank / SiliconFlow CrossEncoder，可关）。
 
 - 回退行为：mock 模式或未配置 Key 时扩展/重排自动关闭；扩展失败仅用原查询；BM25 异常回退纯向量；重排失败保留 RRF 顺序。
 - 索引生命周期：启动 ingest 后构建内存 BM25，上传/编辑/删除后自动重建；当前按单 worker 假设（多 worker / 大规模后续再做磁盘缓存或 ParadeDB）；重启后自动重建，无需手动操作。
@@ -188,8 +188,9 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `RAG_BM25_WEIGHT` | RRF 中 BM25 权重（0–1），默认 `0.4` |
 | `RAG_HYBRID_CANDIDATES` | 每查询每路候选数，默认 `20` |
 | `QUERY_EXPANSION_ENABLED` / `QUERY_EXPANSION_COUNT` | LLM 查询扩展开关 / 额外变体数（0–5），默认 `true` / `2`；mock 自动关 |
-| `RERANK_ENABLED` / `RERANK_MODEL` | 重排开关 / 模型，默认 `true` / `gte-rerank-v2`；mock 或无 Key 自动关 |
-| `RERANK_BASE_URL` / `RERANK_CANDIDATES` / `RERANK_TIMEOUT_SECONDS` | 重排接口地址（中国区默认）/ 送入重排候选数 / 超时秒数 |
+| `RERANK_ENABLED` / `RERANK_PROVIDER` / `RERANK_MODEL` | 重排开关 / 服务商（`dashscope` / `siliconflow`）/ 模型，默认 `true` / `dashscope` / `gte-rerank-v2`；mock 或无 Key 自动关 |
+| `RERANK_BASE_URL` / `RERANK_API_KEY` | 重排接口地址（DashScope 中国区或 `https://api.siliconflow.cn/v1/rerank`）/ 独立 Key（留空回落 `DASHSCOPE_API_KEY`） |
+| `RERANK_CANDIDATES` / `RERANK_TIMEOUT_SECONDS` | 送入重排候选数 / 超时秒数 |
 | `RAG_NEIGHBOR_EXPANSION_ENABLED` / `RAG_NEIGHBOR_MAX_CHUNKS` / `RAG_NEIGHBOR_MAX_TOKENS` | 聊天检索邻页扩展开关 / 最多附带页块数 / 邻页 token 预算，默认 `true` / `2` / `800` |
 | `RAG_NEIGHBOR_MIN_OVERLAP` / `RAG_NEIGHBOR_SKIP_NOISE` | 邻页与 query 的最小词项重叠比例（默认 `0.2`）/ 跳过目录、封面、致谢等噪声页（默认 `true`） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | 可选 OTLP/HTTP 导出地址与认证头（`key=value,key2=value2`）；地址留空则关闭导出 |
