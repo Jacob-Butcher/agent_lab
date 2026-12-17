@@ -153,6 +153,39 @@ def reset_observability() -> None:
     _disabled = False
 
 
+def langfuse_enabled() -> bool:
+    """Langfuse 是否已启用（用于反馈接口区分 no-op 与映射缺失）。"""
+    return _langfuse is not None
+
+
+def record_score(
+    name: str,
+    value: float | str,
+    *,
+    trace_id: str | None = None,
+    data_type: str | None = None,
+    comment: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> bool:
+    """向指定 trace 写入 Langfuse 评分；未启用或失败返回 False，不影响业务。"""
+    client = _langfuse
+    if client is None or not trace_id:
+        return False
+    try:
+        client.create_score(
+            trace_id=trace_id,
+            name=name,
+            value=value,
+            data_type=data_type,
+            comment=comment,
+            metadata=metadata,
+        )
+    except Exception:
+        logger.warning("langfuse score failed: %s", name, exc_info=True)
+        return False
+    return True
+
+
 def langfuse_callback() -> Any | None:
     """返回 LangChain CallbackHandler；Langfuse 未启用时返回 ``None``。"""
     if _langfuse is None:
@@ -171,10 +204,12 @@ def trace_attributes(
     *,
     trace_name: str,
     session_id: str | None = None,
+    user_id: str | None = None,
+    version: str | None = None,
     tags: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> Iterator[None]:
-    """为当前 trace 附加 name / session / tags / metadata。"""
+    """为当前 trace 附加 name / session / user / version / tags / metadata。"""
     if _langfuse is None:
         yield
         return
@@ -190,6 +225,8 @@ def trace_attributes(
                 propagate_attributes(
                     trace_name=trace_name,
                     session_id=session_id,
+                    user_id=user_id,
+                    version=version,
                     tags=tags,
                     metadata=metadata,
                 )

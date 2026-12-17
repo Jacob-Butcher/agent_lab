@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import secrets
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from opentelemetry import trace
@@ -15,11 +15,28 @@ from sse_starlette.sse import EventSourceResponse
 from agentlab.api.chat_runs import ChatRunRegistry
 from agentlab.app.services import Services
 from agentlab.core.memory import ANONYMOUS_OWNER
-from agentlab.observability import langfuse_callback, observation, trace_attributes
+from agentlab.observability import (
+    langfuse_callback,
+    langfuse_enabled,
+    observation,
+    record_score,
+    trace_attributes,
+)
 from agentlab.security.principal import AuthError
 from agentlab.security.service import get_principal
 
 logger = logging.getLogger(__name__)
+
+# 回答为空或命中这些兜底文案时视为「未给出有效回答」，用于隐式信号评分。
+_EMPTY_ANSWER_MARKERS = (
+    "知识库暂未收录相关内容",
+    "抱歉，本次未能生成有效回答",
+)
+
+
+def _is_empty_answer(answer: str) -> bool:
+    text = answer.strip()
+    return not text or any(marker in text for marker in _EMPTY_ANSWER_MARKERS)
 
 
 class ChatRequest(BaseModel):
@@ -34,6 +51,17 @@ class CancelRequest(BaseModel):
     """停止生成请求体。"""
 
     request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
+class FeedbackRequest(BaseModel):
+    """用户反馈请求体：value 1=有用 / 0=没帮助，可选原因与备注。"""
+
+    request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    value: Literal[0, 1]
+    reason: Literal[
+        "wrong_answer", "missing_context", "irrelevant", "citation_error", "other"
+    ] | None = None
+    comment: str | None = Field(default=None, max_length=500)
 
 
 def get_services(request: Request) -> Services:
@@ -114,6 +142,11 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
             citations: list[dict] = []
             answer = ""
             mcp_token = ""
+            trace_id: str | None = None
+            retrieval_ran = False
+            retrieved_count = 0
+            tool_used = False
+            tool_failed = False
             try:
                 if services.settings.mcp_chat_enabled and services.settings.mcp_send_auth:
                     try:
@@ -125,6 +158,8 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                     with trace_attributes(
                         trace_name="chat-response",
                         session_id=body.session_id,
+                        user_id=owner,
+                        version=services.settings.app_version or None,
                         tags=["chat"],
                     ):
                         handler = langfuse_callback()
@@ -141,6 +176,12 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                             as_type="span",
                             input=[{"role": "user", "content": body.message}],
                         ) as root:
+                            trace_id = getattr(root, "trace_id", None)
+                            if trace_id:
+                                try:
+                                    await services.trace_links.put(owner, request_id, trace_id)
+                                except Exception:
+                                    logger.warning("save feedback trace link failed", exc_info=True)
                             async for mode, payload in services.graph.astream(
                                 {
                                     "query": body.message,
@@ -167,12 +208,20 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                                         if text:
                                             queue.put_nowait(("token", {"text": text}))
                                 elif mode == "custom":
+                                    payload_dict = (
+                                        payload
+                                        if isinstance(payload, dict)
+                                        else {"message": str(payload)}
+                                    )
+                                    stage = payload_dict.get("stage")
+                                    if stage == "tool_call":
+                                        tool_used = True
+                                    elif stage == "tool_error" or (
+                                        stage == "tool_result" and payload_dict.get("isError")
+                                    ):
+                                        tool_used = True
+                                        tool_failed = True
                                     if services.settings.show_thinking:
-                                        payload_dict = (
-                                            payload
-                                            if isinstance(payload, dict)
-                                            else {"message": str(payload)}
-                                        )
                                         queue.put_nowait(("thinking", payload_dict))
                                 elif mode == "updates":
                                     for node, update in payload.items():
@@ -185,17 +234,47 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                                                 queue.put_nowait(("intent", {"intent": intent}))
                                         if node == "retrieve":
                                             citations = update.get("citations", [])
+                                            retrieval_ran = True
+                                            retrieved_count = len(update.get("retrieved") or [])
                                             for citation in citations:
                                                 queue.put_nowait(("citation", citation))
                                         if node == "respond":
                                             answer = update.get("answer", "")
                             if root is not None:
                                 root.update(output=[{"role": "assistant", "content": answer}])
+                if trace_id:
+                    record_score(
+                        "answer_empty",
+                        1.0 if _is_empty_answer(answer) else 0.0,
+                        trace_id=trace_id,
+                        data_type="BOOLEAN",
+                    )
+                    if retrieval_ran:
+                        record_score(
+                            "retrieval_empty",
+                            1.0 if retrieved_count == 0 else 0.0,
+                            trace_id=trace_id,
+                            data_type="BOOLEAN",
+                        )
+                    if tool_used:
+                        record_score(
+                            "tool_error",
+                            1.0 if tool_failed else 0.0,
+                            trace_id=trace_id,
+                            data_type="BOOLEAN",
+                        )
                 queue.put_nowait(("done", {"answer": answer, "citations": citations}))
             except asyncio.CancelledError:
                 span = trace.get_current_span()
                 if span.is_recording():
                     span.set_attribute("chat.cancelled", True)
+                if trace_id:
+                    record_score(
+                        "cancelled",
+                        1.0,
+                        trace_id=trace_id,
+                        data_type="BOOLEAN",
+                    )
                 queue.put_nowait(("stopped", {}))
                 raise
             except Exception as exc:
@@ -207,6 +286,13 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                     span.set_attribute("error.type", type(exc).__name__)
                     span.set_attribute("error.message", summary)
                     span.set_status(Status(StatusCode.ERROR, summary))
+                if trace_id:
+                    record_score(
+                        "error",
+                        1.0,
+                        trace_id=trace_id,
+                        data_type="BOOLEAN",
+                    )
                 queue.put_nowait(
                     (
                         "error",
@@ -249,6 +335,42 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
         subject = principal.subject if principal is not None else None
         cancelled = await runs.cancel(body.request_id, subject)
         return {"status": "cancelled" if cancelled else "not_found"}
+
+    @router.post("/api/chat/feedback")
+    async def feedback(
+        body: FeedbackRequest,
+        request: Request,
+        services: Annotated[Services, Depends(get_services)],
+    ):
+        """记录用户对某轮回答的反馈，并写入对应 Langfuse trace 的评分。"""
+        principal = get_principal(request)
+        owner = principal.subject if principal is not None else ANONYMOUS_OWNER
+        try:
+            trace_id = await services.trace_links.get(owner, body.request_id)
+        except Exception:
+            logger.warning("load feedback trace link failed", exc_info=True)
+            return {"status": "ignored"}
+        if not trace_id:
+            if not langfuse_enabled():
+                # 观测未启用时静态关闭链路，反馈接口保持成功 no-op。
+                return {"status": "ignored"}
+            raise HTTPException(status_code=404, detail="request not found or expired")
+        comment = body.comment.strip() if body.comment else None
+        recorded = record_score(
+            "user_feedback",
+            float(body.value),
+            trace_id=trace_id,
+            data_type="BOOLEAN",
+            comment=comment or None,
+        )
+        if body.reason is not None:
+            record_score(
+                "user_feedback_reason",
+                body.reason,
+                trace_id=trace_id,
+                data_type="CATEGORICAL",
+            )
+        return {"status": "recorded" if recorded else "ignored"}
 
     @router.get("/api/sessions/{session_id}/messages")
     async def history(

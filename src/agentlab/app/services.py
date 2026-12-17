@@ -9,6 +9,7 @@ from agentlab.app.bootstrap import build_backends
 from agentlab.core.config import Settings
 from agentlab.core.llm import build_chat_model, build_embeddings
 from agentlab.core.memory import SessionMemory
+from agentlab.core.trace_links import TraceLinkStore
 from agentlab.eval.jobs import EvalJobManager
 from agentlab.graph.build import build_graph
 from agentlab.graph.nodes import make_nodes
@@ -30,6 +31,7 @@ class Services:
     embeddings: Embeddings
     store: ChunkStore
     memory: SessionMemory
+    trace_links: TraceLinkStore
     graph: object
     kb: KBManager
     retriever: HybridRetriever
@@ -38,6 +40,7 @@ class Services:
     async def close(self) -> None:
         await self.eval_jobs.cancel_all()
         await self.memory.close()
+        await self.trace_links.close()
         await self.store.close()
 
 
@@ -48,7 +51,7 @@ async def build_services(
     settings.validate_runtime()
     chat = build_chat_model(settings)
     embeddings = build_embeddings(settings)
-    store, memory = await build_backends(settings)
+    store, memory, trace_links = await build_backends(settings)
 
     retriever = HybridRetriever(
         settings,
@@ -85,6 +88,7 @@ async def build_services(
         embeddings=embeddings,
         store=store,
         memory=memory,
+        trace_links=trace_links,
         graph=build_graph(nodes),
         kb=kb,
         retriever=retriever,

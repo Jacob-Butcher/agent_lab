@@ -27,6 +27,16 @@
     .user { align-self: flex-end; background: #2563eb; color: #fff; }
     .assistant { align-self: flex-start; background: #fff; border: 1px solid #e6e8eb; }
     .sources { margin-top: 10px; font-size: 12px; white-space: normal; }
+    .feedback {
+      margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+      font-size: 12px; white-space: normal;
+    }
+    .feedback button {
+      padding: 3px 8px; border: 1px solid #e5e7eb; border-radius: 999px;
+      background: #f9fafb; color: #4b5563; cursor: pointer; font-size: 12px;
+    }
+    .feedback button:hover { background: #eef2ff; }
+    .feedback .fb-note { color: #6b7280; }
     .thinking { margin: 0 0 10px; font-size: 12px; color: #6b7280; white-space: normal; }
     .thinking summary { cursor: pointer; color: #2563eb; user-select: none; }
     .thinking-body {
@@ -333,6 +343,73 @@
       messagesEl.appendChild(el);
       messagesEl.scrollTop = messagesEl.scrollHeight;
       return el;
+    }
+
+    const FEEDBACK_REASONS = [
+      ["wrong_answer", "回答错误"],
+      ["missing_context", "资料缺失"],
+      ["irrelevant", "答非所问"],
+      ["citation_error", "引用有误"],
+      ["other", "其他"],
+    ];
+
+    async function submitFeedback(box, requestId, value, reason) {
+      box.textContent = "";
+      const note = document.createElement("span");
+      note.className = "fb-note";
+      note.textContent = "提交中…";
+      box.appendChild(note);
+      try {
+        const response = await fetch("/api/chat/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ request_id: requestId, value, reason: reason || null }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        note.textContent = value === 1 ? "感谢反馈" : "已记录，谢谢";
+      } catch (_) {
+        note.textContent = "反馈提交失败";
+      }
+    }
+
+    function showFeedback(bubble, requestId) {
+      if (!requestId) return;
+      let box = bubble.querySelector(".feedback");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "feedback";
+        bubble.appendChild(box);
+      }
+      box.classList.remove("hidden");
+      box.textContent = "";
+      const up = document.createElement("button");
+      up.type = "button";
+      up.textContent = "👍 有用";
+      up.onclick = () => submitFeedback(box, requestId, 1, null);
+      const down = document.createElement("button");
+      down.type = "button";
+      down.textContent = "👎 没帮助";
+      down.onclick = () => {
+        box.textContent = "";
+        const label = document.createElement("span");
+        label.className = "fb-note";
+        label.textContent = "哪里不好？";
+        box.appendChild(label);
+        for (const [value, text] of FEEDBACK_REASONS) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = text;
+          btn.onclick = () => submitFeedback(box, requestId, 0, value);
+          box.appendChild(btn);
+        }
+        const skip = document.createElement("button");
+        skip.type = "button";
+        skip.textContent = "跳过";
+        skip.onclick = () => submitFeedback(box, requestId, 0, null);
+        box.appendChild(skip);
+      };
+      box.append(up, down);
     }
 
     function renderCitations(bubble, citations) {
@@ -661,6 +738,7 @@
               renderCitations(bubble, finalCitations);
               renderMarkdown(textEl, answer, finalCitations);
               collapseThinking(bubble);
+              showFeedback(bubble, requestId);
             } else if (event === "stopped") {
               bubble._stopped = true;
               collapseThinking(bubble);

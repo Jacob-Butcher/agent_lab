@@ -96,7 +96,13 @@ async def test_callback_handler_exports_generation_and_session(monkeypatch):
     assert handler is not None
     model = FakeListChatModel(responses=["你好"])
 
-    with obs.trace_attributes(trace_name="chat-response", session_id="session-1234", tags=["chat"]):
+    with obs.trace_attributes(
+        trace_name="chat-response",
+        session_id="session-1234",
+        user_id="alice",
+        version="v1.2.3",
+        tags=["chat"],
+    ):
         await model.ainvoke("hi", config={"callbacks": [handler]})
 
     obs._provider.force_flush()
@@ -108,6 +114,8 @@ async def test_callback_handler_exports_generation_and_session(monkeypatch):
     assert generation
     span = generation[-1]
     assert span.attributes["session.id"] == "session-1234"
+    assert span.attributes["user.id"] == "alice"
+    assert span.attributes["langfuse.version"] == "v1.2.3"
     assert span.attributes["langfuse.trace.name"] == "chat-response"
 
 
@@ -139,8 +147,10 @@ async def test_chat_passes_callback_and_session(monkeypatch):
     record: dict = {}
 
     @contextmanager
-    def fake_trace_attributes(*, trace_name, session_id=None, tags=None, metadata=None):
-        record["trace"] = (trace_name, session_id, tags)
+    def fake_trace_attributes(
+        *, trace_name, session_id=None, user_id=None, version=None, tags=None, metadata=None
+    ):
+        record["trace"] = (trace_name, session_id, user_id, version, tags)
         yield
 
     class RecordingGraph:
@@ -164,7 +174,13 @@ async def test_chat_passes_callback_and_session(monkeypatch):
                 "/api/chat", json={"session_id": "session-1234", "message": "hi"}
             )
         assert response.status_code == 200
-        assert record["trace"] == ("chat-response", "session-1234", ["chat"])
+        assert record["trace"] == (
+            "chat-response",
+            "session-1234",
+            "anonymous",
+            None,
+            ["chat"],
+        )
         assert record["config"] == {
             "callbacks": ["handler"],
             "run_name": "handle-chat-message",
@@ -199,7 +215,9 @@ class _FakeServices:
 
 def _recording_helpers(record: list):
     @contextmanager
-    def fake_trace_attributes(*, trace_name, session_id=None, tags=None, metadata=None):
+    def fake_trace_attributes(
+        *, trace_name, session_id=None, user_id=None, version=None, tags=None, metadata=None
+    ):
         record.append(("trace", trace_name))
         yield
 

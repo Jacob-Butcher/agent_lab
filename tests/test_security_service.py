@@ -117,6 +117,7 @@ async def test_permission_matrix_uses_roles_and_scopes():
     user = Principal("bob", roles=frozenset(), scopes=frozenset({"tools:read"}))
 
     assert service.permitted("/api/chat", user)
+    assert service.permitted("/api/chat/feedback", user)
     assert service.permitted("/api/sessions/s1/messages", user)
     assert not service.permitted("/api/kb/docs", user)
     assert service.permitted("/api/kb/docs", admin)
@@ -134,6 +135,7 @@ async def test_chat_scope_is_required_when_configured():
     user = Principal("bob", scopes=frozenset({"tools:read"}))
 
     assert not service.permitted("/api/chat", user)
+    assert not service.permitted("/api/chat/feedback", user)
 
 
 def test_safe_next_path_blocks_open_redirects():

@@ -196,6 +196,8 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 可选 Langfuse 凭据；两者均配置时启用 LLM trace |
 | `LANGFUSE_BASE_URL` | Langfuse 地址，默认 Cloud；可指向本地 lite / 自托管 |
 | `LANGFUSE_TRACING_ENVIRONMENT` | 环境标签（`production` / `staging` / `development`），默认 `default` |
+| `APP_VERSION` | 发布版本标识，写入 Langfuse trace `version`；留空不附加 |
+| `FEEDBACK_LINK_TTL_SECONDS` | `request_id → trace_id` 反馈关联映射保留秒数，默认 `86400` |
 | `AUTH_ENABLED` | 是否接入 token-service 的 JWT 认证，默认 `false` |
 | `AUTH_ISSUER` / `AUTH_AUDIENCE` | JWT issuer / 必须包含的 audience，默认 `http://localhost:9000` / `agentlab-mcp` |
 | `AUTH_JWKS_URI` / `AUTH_TOKEN_URI` / `AUTH_AUTHORIZE_URI` | 留空时由 `AUTH_ISSUER` 推导；Docker 内后端需把前两个指向 `host.docker.internal` |
@@ -500,6 +502,35 @@ uvx langfuse-lite serve --port 3000
 # 可选集成测试：
 LANGFUSE_TEST_BASE_URL=http://localhost:3000 uv run pytest tests/test_langfuse_tracing.py -q
 ```
+
+### Badcase 迭代闭环（Langfuse）
+
+在 Langfuse trace 基础上提供「线上反馈/隐式信号 → 人工分诊 → 坏例数据集 → 离线实验回归」链路（需真实 DashScope Key 且非 mock 模式；未配置 Langfuse 时全部 no-op）：
+
+- **trace 归属**：trace 额外携带 `user_id`（认证 subject 或 `anonymous`）与 `version`（`APP_VERSION`，留空不附加）。
+- **线上反馈**：`POST /api/chat/feedback`（前端回答气泡下 👍/👎）按 `request_id` 反查 `(owner, request_id) → trace_id` 映射（Redis 共享，TTL `FEEDBACK_LINK_TTL_SECONDS`），写入 `user_feedback`（BOOLEAN，1=有用/0=没帮助）与可选 `user_feedback_reason`（CATEGORICAL：`wrong_answer`/`missing_context`/`irrelevant`/`citation_error`/`other`）。
+- **确定性隐式信号**：`/api/chat` 结束时写入 `answer_empty`、`retrieval_empty`、`tool_error`、`cancelled`、`error` 评分，用于筛选潜在坏例。
+- **坏例入库**（需先在 Langfuse 创建同名 Dataset 或直接由脚本幂等创建）：
+
+```bash
+# 把本地 data/eval/sets/*.json 导入 Langfuse Dataset（默认 agentlab-badcases）
+uv run python scripts/langfuse_badcase.py import-sets
+uv run python scripts/langfuse_badcase.py import-sets --set smoke
+
+# 把人工确认过的 trace 提升为坏例（expected_output 必须人工确认，链接回原 trace）
+uv run python scripts/langfuse_badcase.py promote-trace \
+  --trace-id <trace_id> --question "用户问题" --expected-answer "人工确认答案" \
+  --relevant gc-tuning:3 --category retrieval_miss --severity P1
+```
+
+- **离线回归实验**（复用检索指标 `recall@1/3/5`、`mrr`、`ndcg`、`negative_fp`、规则检查，可选 RAGAS/fallback 回答评审；配置快照记入 experiment metadata）：
+
+```bash
+uv run python scripts/run_langfuse_experiment.py
+uv run python scripts/run_langfuse_experiment.py --judge --expand-neighbors --run-name release-2026-12-17
+```
+
+建议在 Langfuse UI 建好 `failure_category`（CATEGORICAL）、`severity` 等 Score Config 与 Annotation Queue，按 `user_feedback=0`、`answer_empty=1`、`retrieval_empty=1`、`error=1` 过滤线上 trace 分诊；注意 Score Config 与 Annotation Queue 创建后不可删除/修改，先确认命名后再全量使用。
 
 ## 验收清单（服务器）
 

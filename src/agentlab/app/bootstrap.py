@@ -7,6 +7,11 @@ from redis.asyncio import Redis
 
 from agentlab.core.config import Settings
 from agentlab.core.memory import InMemorySessionMemory, RedisSessionMemory, SessionMemory
+from agentlab.core.trace_links import (
+    InMemoryTraceLinkStore,
+    RedisTraceLinkStore,
+    TraceLinkStore,
+)
 from agentlab.rag.store import ChunkStore, InMemoryChunkStore, PGChunkStore
 
 
@@ -34,8 +39,10 @@ async def pg_ping(pool: AsyncConnectionPool) -> bool:
     return True
 
 
-async def build_backends(settings: Settings) -> tuple[ChunkStore, SessionMemory]:
-    """按配置装配向量库与会话记忆，返回 (store, memory)。"""
+async def build_backends(
+    settings: Settings,
+) -> tuple[ChunkStore, SessionMemory, TraceLinkStore]:
+    """按配置装配向量库、会话记忆与反馈链路映射，返回 (store, memory, trace_links)。"""
     # mock 或显式 memory 后端时全部走内存，便于测试与本地运行。
     if settings.is_mock or settings.store_backend == "memory":
         store: ChunkStore = InMemoryChunkStore()
@@ -43,6 +50,7 @@ async def build_backends(settings: Settings) -> tuple[ChunkStore, SessionMemory]
             max_messages=settings.max_history_messages,
             retain_messages=settings.memory_retain_messages,
         )
+        trace_links: TraceLinkStore = InMemoryTraceLinkStore()
     else:
         pool = AsyncConnectionPool(
             settings.postgres_dsn,
@@ -69,10 +77,18 @@ async def build_backends(settings: Settings) -> tuple[ChunkStore, SessionMemory]
             )
             await wait_for(redis_memory.health)
             memory = redis_memory
+            # 单独建连接保存反馈映射：与记忆 TTL 解耦，且多实例共享。
+            link_redis = Redis.from_url(settings.redis_url, decode_responses=True)
+            redis_links = RedisTraceLinkStore(
+                link_redis, ttl_seconds=settings.feedback_link_ttl_seconds
+            )
+            await wait_for(redis_links.health)
+            trace_links = redis_links
         else:
             memory = InMemorySessionMemory(
                 max_messages=settings.max_history_messages,
                 retain_messages=settings.memory_retain_messages,
             )
+            trace_links = InMemoryTraceLinkStore()
 
-    return store, memory
+    return store, memory, trace_links

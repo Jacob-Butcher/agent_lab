@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     otel_exporter_otlp_headers: str = ""
     otel_service_name: str = "agentlab"
     otel_sdk_disabled: bool = False
+    # 发布版本标识：写入 Langfuse trace version，用于区分发布与实验对比；留空不附加
+    app_version: str = ""
+    # 反馈关联 TTL：request_id → Langfuse trace_id 映射保留秒数
+    feedback_link_ttl_seconds: int = 86400
     # Langfuse：public/secret 均配置时启用 LLM trace；可指向 Cloud / lite / 自托管
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
@@ -276,6 +280,8 @@ class Settings(BaseSettings):
             raise ValueError("INTENT_CLASSIFY_TIMEOUT_SECONDS must be positive")
         if self.thinking_max_chars <= 0:
             raise ValueError("THINKING_MAX_CHARS must be positive")
+        if self.feedback_link_ttl_seconds <= 0:
+            raise ValueError("FEEDBACK_LINK_TTL_SECONDS must be positive")
 
 
 @lru_cache

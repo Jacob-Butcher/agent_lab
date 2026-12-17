@@ -148,7 +148,7 @@ class AuthService:
             path
         ):
             return self.is_admin(principal)
-        if path == "/api/chat" or path.startswith("/api/sessions/"):
+        if path in {"/api/chat", "/api/chat/feedback"} or path.startswith("/api/sessions/"):
             required = self.settings.auth_chat_scope_set
             return not required or principal.scopes.issuperset(required)
         return True
