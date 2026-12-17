@@ -179,7 +179,8 @@ tar czf eval-backup.tgz data/eval/sets data/eval/reports
 | `MAX_UPLOAD_BYTES` | 单次上传/编辑的最大字节数，默认 50MB |
 | `MAX_DOC_PAGES` | PDF 页数 / PPT 幻灯片数上限，默认 100 |
 | `MAX_DOC_CHARS` | 解析后正文最大字符数，默认 200 万 |
-| `IMAGE_OCR_ENABLED` / `OCR_MODEL` | 图片文字识别开关与模型（mock 模式或未配置 DASHSCOPE_API_KEY 时自动关闭） |
+| `IMAGE_OCR_ENABLED` / `OCR_MODEL` | 图片文字识别开关与模型（mock 模式或未配置 OCR Key 时自动关闭） |
+| `OCR_BASE_URL` / `OCR_API_KEY` | 图片 OCR 独立 OpenAI 兼容端点与 Key；留空回落 `DASHSCOPE_BASE_URL` / `DASHSCOPE_API_KEY` |
 | `MAX_ZIP_UNCOMPRESSED` / `MAX_ZIP_ENTRIES` | DOCX/PPTX 解压限制（防 zip bomb） |
 | `EVAL_DIR` | 评测数据目录，默认 `data/eval` |
 | `EVAL_MAX_QUESTIONS` / `EVAL_MAX_GENERATE_PAIRS` | 评测集最大题数（默认 500）/ 单次生成最大题数（默认 100，范围 5–200） |

@@ -92,8 +92,8 @@ class DashScopeImageOcr:
     def __init__(self, settings: Settings) -> None:
         self.llm = ChatOpenAI(
             model=settings.ocr_model,
-            api_key=settings.dashscope_api_key,
-            base_url=settings.dashscope_base_url,
+            api_key=settings.resolved_ocr_api_key,
+            base_url=settings.resolved_ocr_base_url,
             timeout=30,
             max_retries=0,
             temperature=0,
@@ -130,6 +130,10 @@ class DashScopeImageOcr:
 def build_ocr(settings: Settings) -> ImageOcr | None:
     """按配置构建 OCR；关闭、mock 或无 Key 时返回 None。"""
     # OCR 依赖外部多模态模型，属于可选增强：关闭 / mock / 无 Key 时直接跳过。
-    if not settings.image_ocr_enabled or settings.is_mock or not settings.dashscope_api_key:
+    if (
+        not settings.image_ocr_enabled
+        or settings.is_mock
+        or not settings.resolved_ocr_api_key
+    ):
         return None
     return DashScopeImageOcr(settings)

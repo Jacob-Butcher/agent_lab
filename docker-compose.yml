@@ -24,11 +24,25 @@ services:
     restart: unless-stopped
 
   app:
-    build: .
+    build:
+      context: .
+      # 构建走宿主机网络：docker bridge 的 DNS/NAT 在国内常把 pypi 镜像解析到慢节点，
+      # 导致 uv 下载卡住；host 网络下速度和宿主机 curl 实测一致。
+      network: host
+      args:
+        # 国内构建必须走镜像源，否则 uv 会去 pypi.org 拉 86 个包（实测 20 分钟还超时）
+        UV_INDEX_URL: ${UV_INDEX_URL:-https://repo.huaweicloud.com/repository/pypi/simple}
+        # wheel 直链也走镜像（uv.lock 里 527 处 files.pythonhosted.org）
+        UV_FILES_URL: ${UV_FILES_URL:-https://repo.huaweicloud.com/repository/pypi}
+        UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:-180}
     env_file: .env
     volumes:
       - ./data/uploads:/app/data/uploads
       - ./data/eval:/app/data/eval
+      # 源码挂载：改 Python 代码后 `docker compose up -d` 即生效，无需 rebuild
+      - ./src:/app/src
+      - ./demo:/app/demo
+      - ./static:/app/static
     ports:
       - "8081:8080"        # 宿主机 8080 被 Emby Audio 占用，改映射到 8081
     # 认证开启时，容器内访问宿主机的 token-service：

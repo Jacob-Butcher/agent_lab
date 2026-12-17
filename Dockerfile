@@ -1,16 +1,23 @@
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+ENV UV_COMPILE_BYTECODE=0 UV_LINK_MODE=copy
 # 可选：构建时指定 pypi 镜像，国内建议 build-arg UV_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ARG UV_INDEX_URL=https://pypi.org/simple
-ENV UV_DEFAULT_INDEX=${UV_INDEX_URL}
+ARG UV_FILES_URL=https://files.pythonhosted.org
+ARG UV_HTTP_TIMEOUT=180
+ENV UV_DEFAULT_INDEX=${UV_INDEX_URL} UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT}
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --group eval --no-install-project
+# uv.lock 里同时写死了两处境外地址：注册表 pypi.org/simple 和 wheel 直链
+# files.pythonhosted.org(Fastly)。国内直连会「连上但零流量」，构建卡死。
+# 在镜像内把两个域名一起换成镜像源（不改仓库里的 uv.lock）。
+RUN sed -i -e "s|https://pypi.org/simple|${UV_INDEX_URL}|g" \
+           -e "s|https://files.pythonhosted.org|${UV_FILES_URL}|g" uv.lock
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --group eval --no-install-project
 COPY src ./src
 COPY data ./data
 COPY demo ./demo
 COPY static ./static
-RUN uv sync --frozen --no-dev --group eval
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --group eval
 
 FROM python:3.12-slim
 WORKDIR /app

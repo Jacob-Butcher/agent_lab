@@ -80,6 +80,11 @@ class Settings(BaseSettings):
     max_doc_chars: int = 2_000_000
     image_ocr_enabled: bool = True
     ocr_model: str = "qwen-vl-ocr"
+
+    # 图片 OCR 可以走独立的 OpenAI 兼容端点（例如硅基流动的 Qwen-VL），
+    # 不填则回落到 dashscope_base_url / dashscope_api_key。
+    ocr_base_url: str | None = None
+    ocr_api_key: str | None = None
     max_zip_uncompressed: int = 200 * 1024 * 1024
     max_zip_entries: int = 5000
     demo_dir: str = "demo"
@@ -193,6 +198,14 @@ class Settings(BaseSettings):
     @property
     def resolved_embedding_base_url(self) -> str:
         return self.embedding_base_url or self.dashscope_base_url
+
+    @property
+    def resolved_ocr_base_url(self) -> str:
+        return self.ocr_base_url or self.dashscope_base_url
+
+    @property
+    def resolved_ocr_api_key(self) -> str:
+        return self.ocr_api_key or self.dashscope_api_key
 
     @property
     def resolved_embedding_api_key(self) -> str:
