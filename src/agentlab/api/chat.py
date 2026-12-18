@@ -149,6 +149,7 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
             tool_used = False
             tool_failed = False
             answer_empty = False
+            context_text = ""
             try:
                 if services.settings.mcp_chat_enabled and services.settings.mcp_send_auth:
                     try:
@@ -239,6 +240,7 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                                             citations = update.get("citations", [])
                                             retrieval_ran = True
                                             retrieved_count = len(update.get("retrieved") or [])
+                                            context_text = update.get("context", "") or context_text
                                             for citation in citations:
                                                 queue.put_nowait(("citation", citation))
                                         if node == "respond":
@@ -251,6 +253,10 @@ def create_router(chat_runs: ChatRunRegistry | None = None) -> APIRouter:
                                     "retrieval_ran": retrieval_ran,
                                     "tool_used": tool_used,
                                     "answer_empty": answer_empty,
+                                    # 供 LLM-as-a-judge evaluator 做变量映射
+                                    "eval_question": body.message,
+                                    "eval_contexts": context_text,
+                                    "eval_answer": answer,
                                 }
                                 if intent:
                                     metadata["intent"] = intent
